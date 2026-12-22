@@ -28,6 +28,10 @@ type DiagramFile = {
 type Theme = "dark" | "light";
 const STORAGE_KEY = "connect.workspace.v1";
 const THEME_KEY = "connect.theme";
+const MAX_PHOTOS_PER_NODE = 20;
+const MAX_VIDEOS_PER_NODE = 4;
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 const elk = new ELK();
 
 const MEDIA_DB_NAME = "connect-media";
@@ -344,14 +348,19 @@ export default function App() {
       setNotice(kind === "image" ? "Choose an image file" : "Choose a video file");
       return;
     }
-    const maxBytes = kind === "image" ? 15 * 1024 * 1024 : 80 * 1024 * 1024;
+    const maxBytes = kind === "image" ? MAX_PHOTO_BYTES : MAX_VIDEO_BYTES;
     if (file.size > maxBytes) {
-      setNotice(kind === "image" ? "Images must be 15 MB or smaller" : "Videos must be 80 MB or smaller");
+      setNotice(kind === "image" ? "Photos must be 10 MB or smaller" : "Videos must be 80 MB or smaller");
       return;
     }
     const currentNode = nodes.find((node) => node.id === selectedNode);
-    if ((currentNode?.data.media?.length || 0) >= 4) {
-      setNotice("A concept can have up to 4 attachments");
+    const existingMedia = currentNode?.data.media || [];
+    const kindCount = existingMedia.filter((media) => media.kind === kind).length;
+    const kindLimit = kind === "image" ? MAX_PHOTOS_PER_NODE : MAX_VIDEOS_PER_NODE;
+    if (kindCount >= kindLimit) {
+      setNotice(kind === "image"
+        ? "A concept can have up to 20 photos"
+        : "A concept can have up to 4 videos");
       return;
     }
     const id = "media-" + crypto.randomUUID();
@@ -421,7 +430,8 @@ export default function App() {
           typeof node.data !== "object" ||
           (node.data.media !== undefined && (
             !Array.isArray(node.data.media) ||
-            node.data.media.length > 4 ||
+            node.data.media.filter((media) => media?.kind === "image").length > MAX_PHOTOS_PER_NODE ||
+            node.data.media.filter((media) => media?.kind === "video").length > MAX_VIDEOS_PER_NODE ||
             node.data.media.some((media) =>
               !media ||
               typeof media.id !== "string" ||
@@ -436,7 +446,7 @@ export default function App() {
         throw new Error("One or more concepts or connections are invalid");
       }
       if (parsed.mediaAssets !== undefined) {
-        if (!Array.isArray(parsed.mediaAssets) || parsed.mediaAssets.length > 400) {
+        if (!Array.isArray(parsed.mediaAssets) || parsed.mediaAssets.length > 24000) {
           throw new Error("This JSON contains an invalid number of media attachments.");
         }
         for (const asset of parsed.mediaAssets) {
@@ -693,10 +703,10 @@ export default function App() {
                     </div>
                   ) : <p className="media-empty">Add a reference photo, clinical image, diagram or short video to this concept.</p>}
                   <div className="media-add-actions">
-                    <button className="media-add-button" onClick={() => photoInputRef.current?.click()} disabled={(selected.data.media || []).length >= 4}><ImagePlus size={14}/> Add photo</button>
-                    <button className="media-add-button" onClick={() => videoInputRef.current?.click()} disabled={(selected.data.media || []).length >= 4}><Video size={14}/> Add video</button>
+                    <button className="media-add-button" onClick={() => photoInputRef.current?.click()} disabled={(selected.data.media || []).filter((media) => media.kind === "image").length >= MAX_PHOTOS_PER_NODE}><ImagePlus size={14}/> Add photo ({(selected.data.media || []).filter((media) => media.kind === "image").length}/{MAX_PHOTOS_PER_NODE})</button>
+                    <button className="media-add-button" onClick={() => videoInputRef.current?.click()} disabled={(selected.data.media || []).filter((media) => media.kind === "video").length >= MAX_VIDEOS_PER_NODE}><Video size={14}/> Add video ({(selected.data.media || []).filter((media) => media.kind === "video").length}/{MAX_VIDEOS_PER_NODE})</button>
                   </div>
-                  <div className="media-size-note">Photos up to 15 MB · Videos up to 80 MB. Attachments are bundled in JSON exports.</div>
+                  <div className="media-size-note">Up to 20 photos (10 MB each) and 4 videos (80 MB each) per concept. Attachments are bundled in JSON exports.</div>
                 </div>
                 <div className="inspector-help">Changes are saved automatically in this browser.</div>
                 <button className="danger-button" onClick={deleteSelected}><Trash2 size={14}/> Delete concept</button>
