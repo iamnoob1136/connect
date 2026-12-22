@@ -6,7 +6,7 @@ import {
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import {
-  ChevronLeft, ChevronRight, ChevronDown, Download, FileJson, Focus,
+  ChevronLeft, ChevronRight, Download, FileJson, Focus,
   Github, GitBranch, LayoutGrid, Moon, Plus, PlusCircle, RefreshCw, Search,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
   Maximize2, Keyboard, ImagePlus, Video, StickyNote, Copy, Expand, Shrink,
@@ -151,7 +151,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
       cancelled = true;
       createdUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [media]);
+  }, [data.media]);
 
   const createConnectedConcept = () => {
     const current = getNode(id);
