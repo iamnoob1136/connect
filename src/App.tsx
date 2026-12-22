@@ -9,7 +9,7 @@ import {
   Check, ChevronLeft, ChevronRight, Download, FileJson, Focus,
   Github, LayoutGrid, Moon, Plus, RefreshCw, Search, Settings2,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
-  PanelRightClose, PanelRightOpen, Maximize2, Keyboard, ImagePlus, Video, Paperclip,
+  PanelRightClose, PanelRightOpen, Maximize2, Keyboard, ImagePlus, Video,
 } from "lucide-react";
 
 type NodeMedia = { id: string; name: string; mimeType: string; size: number; kind: "image" | "video" };
