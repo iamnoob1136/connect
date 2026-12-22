@@ -1,11 +1,16 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background, Controls, Handle, MiniMap, MarkerType, Position, ReactFlow,
   addEdge, useEdgesState, useNodesState,
   type Connection, type Edge, type Node, type NodeProps, type ReactFlowInstance,
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
-import { Download, FileJson, Github, LayoutGrid, Plus, RefreshCw, Trash2, Upload, Workflow } from "lucide-react";
+import {
+  Check, ChevronLeft, ChevronRight, Command, Download, FileJson, Focus,
+  Github, LayoutGrid, Moon, MoreHorizontal, Plus, RefreshCw, Search, Settings2,
+  Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
+  PanelRightClose, PanelRightOpen, Maximize2, Keyboard,
+} from "lucide-react";
 
 type NodeData = { label: string; details?: string; category?: string };
 type ConnectNode = Node<NodeData>;
@@ -18,6 +23,9 @@ type DiagramFile = {
   layout: { mode: "automatic" | "manual" | "hybrid"; direction: "DOWN" | "RIGHT" };
   viewport?: { x: number; y: number; zoom: number };
 };
+type Theme = "dark" | "light";
+const STORAGE_KEY = "connect.workspace.v1";
+const THEME_KEY = "connect.theme";
 const elk = new ELK();
 
 const categoryClass = (category?: string) =>
@@ -38,7 +46,7 @@ function KnowledgeNode({ data, selected }: NodeProps<ConnectNode>) {
 const nodeTypes = { knowledge: KnowledgeNode };
 
 const initialNodes: ConnectNode[] = [
-  { id: "root", type: "knowledge", position: { x: 260, y: 80 }, data: { label: "Your topic goes here", details: "Enter a topic or paste notes in Connect AI to generate a complete graph.", category: "Core" } },
+  { id: "root", type: "knowledge", position: { x: 260, y: 80 }, data: { label: "Your topic goes here", details: "Import a Connect JSON generated in ChatGPT. Your map will appear here, ready to explore and edit.", category: "Core" } },
   { id: "branch-a", type: "knowledge", position: { x: 650, y: -70 }, data: { label: "Key concepts", details: "The important ideas and terminology.", category: "Concepts" } },
   { id: "branch-b", type: "knowledge", position: { x: 650, y: 160 }, data: { label: "How it works", details: "Mechanisms, processes and relationships.", category: "Mechanism" } },
   { id: "branch-c", type: "knowledge", position: { x: 650, y: 390 }, data: { label: "Applications", details: "Clinical relevance, examples and outcomes.", category: "Applications" } },
@@ -82,8 +90,19 @@ export default function App() {
   const [layoutMode, setLayoutMode] = useState<DiagramFile["layout"]["mode"]>("manual");
   const [notice, setNotice] = useState("Ready when you are");
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [theme, setTheme] = useState<Theme>(() => {
+    try { return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark"; }
+    catch { return "dark"; }
+  });
+  const [navOpen, setNavOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [focusMode, setFocusMode] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState("");
+  const [hydrated, setHydrated] = useState(false);
   const flowRef = useRef<ReactFlowInstance<ConnectNode, Edge> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const commandInputRef = useRef<HTMLInputElement>(null);
 
   const fileData = useMemo<DiagramFile>(() => ({
     schemaVersion: "1.0",
@@ -94,6 +113,44 @@ export default function App() {
     layout: { mode: layoutMode, direction: "RIGHT" },
     viewport: flowRef.current?.getViewport() ?? { x: 0, y: 0, zoom: 1 },
   }), [title, diagramType, layoutMode, nodes, edges]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as DiagramFile;
+        if (parsed.schemaVersion === "1.0" && Array.isArray(parsed.graph?.nodes) && Array.isArray(parsed.graph?.edges)) {
+          const ids = new Set(parsed.graph.nodes.map((node) => node.id));
+          if (parsed.graph.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))) {
+            setNodes(parsed.graph.nodes.map((node) => ({ ...node, type: "knowledge", data: { ...node.data, label: String(node.data?.label || "Untitled") } })));
+            setEdges(parsed.graph.edges);
+            setTitle(parsed.title || "Untitled diagram");
+            setDiagramType(parsed.diagramType || "knowledge-graph");
+            setLayoutMode(parsed.layout?.mode || "manual");
+            setNotice("Restored your last workspace");
+          }
+        }
+      }
+    } catch {
+      setNotice("Starting a fresh workspace");
+    }
+    setHydrated(true);
+  }, [setNodes, setEdges]);
+
+  useEffect(() => {
+    try { localStorage.setItem(THEME_KEY, theme); } catch { /* Private browsing may block storage. */ }
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(fileData));
+      setNotice("Saved in this browser");
+    } catch {
+      setNotice("Browser storage is unavailable · export a backup");
+    }
+  }, [fileData, hydrated]);
 
   const onConnect = useCallback((connection: Connection) => {
     setEdges((current) => addEdge({
@@ -118,16 +175,17 @@ export default function App() {
       data: { label: "New concept", details: "Add a short explanation here.", category: "Concept" },
     }]);
     setSelectedNode(id);
-    setNotice("Node added · edit it in the inspector");
+    setInspectorOpen(true);
+    setNotice("Concept added");
   };
 
   const autoArrange = async () => {
-    setNotice("Arranging diagram…");
+    setNotice("Arranging your map…");
     try {
       setNodes(await arrangeGraph(nodes, edges));
       setLayoutMode("automatic");
-      window.setTimeout(() => flowRef.current?.fitView({ padding: 0.18, duration: 400 }), 80);
-      setNotice("Diagram arranged");
+      window.setTimeout(() => flowRef.current?.fitView({ padding: 0.2, duration: 450 }), 80);
+      setNotice("Map arranged");
     } catch {
       setNotice("Could not arrange this diagram");
     }
@@ -145,7 +203,7 @@ export default function App() {
     setNodes((current) => current.filter((node) => node.id !== selectedNode));
     setEdges((current) => current.filter((edge) => edge.source !== selectedNode && edge.target !== selectedNode));
     setSelectedNode(null);
-    setNotice("Node deleted");
+    setNotice("Concept deleted");
   };
 
   const exportJson = () => {
@@ -155,8 +213,8 @@ export default function App() {
     anchor.href = url;
     anchor.download = fileData.id + ".json";
     anchor.click();
-    URL.revokeObjectURL(url);
-    setNotice("Diagram exported as JSON");
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice("JSON exported");
   };
 
   const importJson = async (file?: File) => {
@@ -166,9 +224,15 @@ export default function App() {
       if (parsed.schemaVersion !== "1.0" || !Array.isArray(parsed.graph?.nodes) || !Array.isArray(parsed.graph?.edges)) {
         throw new Error("Unsupported or invalid Connect diagram JSON");
       }
+      if (parsed.graph.nodes.length > 1000 || parsed.graph.edges.length > 3000) {
+        throw new Error("This diagram is too large to import safely (limit: 1,000 concepts).");
+      }
       const ids = new Set(parsed.graph.nodes.map((node) => node.id));
-      if (parsed.graph.edges.some((edge) => !ids.has(edge.source) || !ids.has(edge.target))) {
-        throw new Error("One or more connections reference missing concepts");
+      if (
+        parsed.graph.nodes.some((node) => typeof node.id !== "string" || !node.data || typeof node.data !== "object") ||
+        parsed.graph.edges.some((edge) => !ids.has(edge.source) || !ids.has(edge.target))
+      ) {
+        throw new Error("One or more concepts or connections are invalid");
       }
       setNodes(parsed.graph.nodes.map((node) => ({
         ...node,
@@ -180,8 +244,9 @@ export default function App() {
       setDiagramType(parsed.diagramType || "knowledge-graph");
       setLayoutMode(parsed.layout?.mode || "manual");
       setSelectedNode(null);
+      setInspectorOpen(true);
       setNotice("Imported " + file.name);
-      window.setTimeout(() => flowRef.current?.fitView({ padding: 0.18 }), 80);
+      window.setTimeout(() => flowRef.current?.fitView({ padding: 0.2, duration: 450 }), 80);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not import this file");
     } finally {
@@ -189,49 +254,165 @@ export default function App() {
     }
   };
 
+  const openCommand = () => {
+    setCommandQuery("");
+    setCommandOpen(true);
+    window.setTimeout(() => commandInputRef.current?.focus(), 40);
+  };
+
+  const runCommand = (action: string) => {
+    setCommandOpen(false);
+    if (action === "add") addNode();
+    if (action === "import") fileInputRef.current?.click();
+    if (action === "export") exportJson();
+    if (action === "arrange") void autoArrange();
+    if (action === "theme") setTheme((current) => current === "dark" ? "light" : "dark");
+    if (action === "focus") setFocusMode((current) => !current);
+    if (action === "inspector") setInspectorOpen((current) => !current);
+    if (action === "navigation") setNavOpen((current) => !current);
+    if (action.startsWith("node:")) {
+      const id = action.slice(5);
+      setSelectedNode(id);
+      setInspectorOpen(true);
+      const node = nodes.find((item) => item.id === id);
+      if (node) window.setTimeout(() => flowRef.current?.fitView({ nodes: [node], padding: 0.55, duration: 400 }), 50);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        openCommand();
+        return;
+      }
+      if (event.key === "Escape") {
+        setCommandOpen(false);
+        return;
+      }
+      if (!typing && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        addNode();
+      }
+      if (!typing && (event.key === "Delete" || event.key === "Backspace") && selectedNode) {
+        event.preventDefault();
+        deleteSelected();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const selected = nodes.find((node) => node.id === selectedNode);
+  const normalizedQuery = commandQuery.trim().toLowerCase();
+  const actions = [
+    { id: "add", label: "Add a concept", hint: "Create a new node", icon: Plus, shortcut: "N" },
+    { id: "import", label: "Import diagram JSON", hint: "Load a ChatGPT-generated map", icon: Upload, shortcut: "" },
+    { id: "export", label: "Export diagram", hint: "Download a JSON backup", icon: Download, shortcut: "" },
+    { id: "arrange", label: "Auto arrange canvas", hint: "Organise all concepts", icon: RefreshCw, shortcut: "" },
+    { id: "theme", label: "Switch appearance", hint: "Toggle light and dark mode", icon: theme === "dark" ? Sun : Moon, shortcut: "" },
+    { id: "focus", label: "Toggle focus mode", hint: "Give the canvas more space", icon: Focus, shortcut: "" },
+    { id: "inspector", label: "Toggle concept inspector", hint: "Show or hide the right panel", icon: Settings2, shortcut: "" },
+    { id: "navigation", label: "Toggle navigation", hint: "Show or hide the left panel", icon: LayoutGrid, shortcut: "" },
+  ];
+  const filteredActions = actions.filter((item) => (item.label + " " + item.hint).toLowerCase().includes(normalizedQuery));
+  const filteredNodes = normalizedQuery
+    ? nodes.filter((node) => (node.data.label + " " + (node.data.category || "") + " " + (node.data.details || "")).toLowerCase().includes(normalizedQuery)).slice(0, 6)
+    : [];
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-theme={theme}>
       <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark"><Workflow size={19} /></div>
-          <div><strong>connect</strong><span>AI KNOWLEDGE WORKSPACE</span></div>
+        <div className="brand-group">
+          <button className="icon-button panel-toggle" onClick={() => setNavOpen((value) => !value)} title={navOpen ? "Collapse navigation" : "Show navigation"} aria-label="Toggle navigation">
+            {navOpen ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+          </button>
+          <div className="brand">
+            <div className="brand-mark"><Workflow size={19} /></div>
+            <div><strong>connect<span className="brand-period">.</span></strong><span>YOUR KNOWLEDGE SPACE</span></div>
+          </div>
+        </div>
+        <div className="topbar-center">
+          <span className="topbar-divider" />
+          <span className="topbar-document">{title}</span>
+          <span className="save-state"><i />{notice}</span>
         </div>
         <div className="top-actions">
-          <span className="save-state"><i />{notice}</span>
-          <a className="icon-button" href="https://github.com/iamnoob1136/connect" target="_blank" rel="noreferrer" title="Open GitHub repository"><Github size={17} /></a>
+          <button className="command-trigger" onClick={openCommand}><Search size={14} /><span>Quick actions</span><kbd>⌘ K</kbd></button>
+          <button className="icon-button" onClick={() => setTheme((value) => value === "dark" ? "light" : "dark")} title="Switch appearance" aria-label="Switch appearance">
+            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+          <button className="icon-button" onClick={() => setFocusMode((value) => !value)} title="Toggle focus mode" aria-label="Toggle focus mode"><Focus size={17} /></button>
+          <button className="icon-button panel-toggle" onClick={() => setInspectorOpen((value) => !value)} title={inspectorOpen ? "Hide inspector" : "Show inspector"} aria-label="Toggle inspector">
+            {inspectorOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
+          </button>
+          <a className="icon-button github-link" href="https://github.com/iamnoob1136/connect" target="_blank" rel="noreferrer" title="Open GitHub repository" aria-label="Open GitHub repository"><Github size={17} /></a>
         </div>
       </header>
 
-      <section className="workspace">
-        <aside className="sidebar left-sidebar">
-          <div className="section-label">WORKSPACE</div>
-          <button className="side-link active"><LayoutGrid size={16} /> Canvas</button>
-          <div className="sidebar-divider" />
-          <div className="section-label">DIAGRAM</div>
-          <label className="field-label" htmlFor="diagram-title">Title</label>
-          <input id="diagram-title" className="text-field" value={title} onChange={(event) => setTitle(event.target.value)} />
-          <label className="field-label" htmlFor="diagram-type">Diagram type</label>
-          <select id="diagram-type" className="text-field" value={diagramType} onChange={(event) => setDiagramType(event.target.value as DiagramFile["diagramType"])}>
-            <option value="knowledge-graph">Knowledge graph</option>
-            <option value="flowchart">Flowchart</option>
-          </select>
-          <div className="sidebar-divider" />
-          <button className="side-link" onClick={addNode}><Plus size={16} /> Add concept</button>
-          <button className="side-link" onClick={autoArrange}><RefreshCw size={16} /> Auto arrange</button>
-          <button className="side-link" onClick={() => fileInputRef.current?.click()}><Upload size={16} /> Import JSON</button>
-          <button className="side-link" onClick={exportJson}><Download size={16} /> Export JSON</button>
-          <input ref={fileInputRef} type="file" accept="application/json,.json" hidden onChange={(event) => void importJson(event.target.files?.[0])} />
-          <div className="sidebar-foot"><span className="tiny-dot" /> Autosized · editable canvas</div>
+      <section className={"workspace" + (!navOpen ? " nav-collapsed" : "") + (!inspectorOpen ? " inspector-closed" : "") + (focusMode ? " focus-mode" : "")}>
+        <aside className={"sidebar left-sidebar" + (!navOpen ? " collapsed" : "")}>
+          {navOpen ? (
+            <>
+              <div className="sidebar-topline"><span className="section-label">WORKSPACE</span><button className="subtle-icon" onClick={() => setNavOpen(false)} title="Collapse sidebar"><ChevronLeft size={15}/></button></div>
+              <button className="side-link active"><LayoutGrid size={16} /> <span>Canvas</span><span className="nav-active-mark"/></button>
+              <div className="sidebar-section">
+                <div className="section-label">CURRENT MAP</div>
+                <label className="field-label" htmlFor="diagram-title">Map name</label>
+                <input id="diagram-title" className="text-field" value={title} onChange={(event) => setTitle(event.target.value)} />
+                <label className="field-label" htmlFor="diagram-type">Map type</label>
+                <select id="diagram-type" className="text-field" value={diagramType} onChange={(event) => setDiagramType(event.target.value as DiagramFile["diagramType"])}>
+                  <option value="knowledge-graph">Knowledge graph</option>
+                  <option value="flowchart">Flowchart</option>
+                </select>
+              </div>
+              <div className="sidebar-section">
+                <div className="section-label">TOOLS</div>
+                <button className="side-link" onClick={addNode}><Plus size={16} /><span>Add concept</span><kbd>N</kbd></button>
+                <button className="side-link" onClick={() => fileInputRef.current?.click()}><Upload size={16} /><span>Import JSON</span></button>
+                <button className="side-link" onClick={exportJson}><Download size={16} /><span>Export JSON</span></button>
+                <button className="side-link" onClick={() => void autoArrange()}><RefreshCw size={16} /><span>Auto arrange</span></button>
+              </div>
+              <div className="sidebar-tip">
+                <div className="tip-icon"><FileJson size={16}/></div>
+                <strong>From ChatGPT to canvas</strong>
+                <p>Ask ChatGPT for a Connect JSON, then import it here. No API key required.</p>
+                <button onClick={() => fileInputRef.current?.click()}>Import a map <ChevronRight size={13}/></button>
+              </div>
+              <div className="sidebar-foot"><span className="tiny-dot" /> Saved locally in this browser</div>
+            </>
+          ) : (
+            <div className="collapsed-rail">
+              <button className="rail-button active" title="Canvas"><LayoutGrid size={18}/></button>
+              <button className="rail-button" title="Add concept" onClick={addNode}><Plus size={18}/></button>
+              <button className="rail-button" title="Import JSON" onClick={() => fileInputRef.current?.click()}><Upload size={18}/></button>
+              <button className="rail-button" title="Export JSON" onClick={exportJson}><Download size={18}/></button>
+              <button className="rail-button rail-expand" title="Expand navigation" onClick={() => setNavOpen(true)}><PanelLeftOpen size={18}/></button>
+            </div>
+          )}
         </aside>
 
         <section className="canvas-column">
           <div className="canvas-toolbar">
-            <div><span className="eyebrow">YOUR KNOWLEDGE MAP</span><h1>{title}</h1></div>
-            <button className="primary-button" onClick={autoArrange}><RefreshCw size={15} /> Arrange</button>
+            <div className="canvas-heading">
+              <div className="breadcrumb"><span>Workspace</span><ChevronRight size={12}/><strong>{diagramType === "knowledge-graph" ? "Knowledge graph" : "Flowchart"}</strong></div>
+              <h1>{title}</h1>
+            </div>
+            <div className="canvas-actions">
+              <button className="toolbar-button" onClick={openCommand}><Search size={15}/><span>Find</span></button>
+              <button className="toolbar-button" onClick={() => void autoArrange()}><RefreshCw size={15}/><span>Arrange</span></button>
+              <button className="primary-button" onClick={addNode}><Plus size={16}/><span>Add concept</span></button>
+              <button className="icon-button canvas-more" onClick={() => setFocusMode((value) => !value)} title="Toggle focus mode"><Maximize2 size={15}/></button>
+            </div>
           </div>
-          <div className="canvas-wrap">
+          <div
+            className="canvas-wrap"
+            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
+            onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file && (file.name.endsWith(".json") || file.type === "application/json")) void importJson(file); }}
+          >
+            <div className="canvas-hint"><span className="hint-dot"/> Drop a Connect JSON anywhere on the canvas to import</div>
             <ReactFlow<ConnectNode, Edge>
               nodes={nodes}
               edges={edges}
@@ -240,54 +421,88 @@ export default function App() {
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
               onInit={(instance) => { flowRef.current = instance; }}
-              onNodeClick={(_, node) => setSelectedNode(node.id)}
+              onNodeClick={(_, node) => { setSelectedNode(node.id); setInspectorOpen(true); }}
               onPaneClick={() => setSelectedNode(null)}
               fitView
-              fitViewOptions={{ padding: 0.18 }}
+              fitViewOptions={{ padding: 0.2 }}
               proOptions={{ hideAttribution: true }}
             >
-              <Background color="#333b4b" gap={22} size={1} />
-              <MiniMap pannable zoomable nodeColor={(node) => node.id === "root" ? "#7189d8" : "#4f8b7c"} />
+              <Background color={theme === "dark" ? "#333b4b" : "#cbd1df"} gap={24} size={1} />
+              <MiniMap pannable zoomable nodeColor={(node) => node.id === "root" ? "#788ff0" : "#68a99b"} />
               <Controls />
             </ReactFlow>
+            {nodes.length === 0 ? (
+              <div className="empty-canvas">
+                <div className="empty-canvas-icon"><Workflow size={26}/></div>
+                <h2>Your canvas is ready</h2>
+                <p>Import a JSON diagram made in ChatGPT to start connecting ideas.</p>
+                <button className="primary-button" onClick={() => fileInputRef.current?.click()}><Upload size={15}/> Import diagram JSON</button>
+              </div>
+            ) : null}
           </div>
-          <div className="canvas-footer"><span>{nodes.length} concepts</span><span>{edges.length} relationships</span><span>Drag to move · drag handles to connect · select to edit</span></div>
+          <div className="canvas-footer">
+            <div className="footer-counts"><span><b>{nodes.length}</b> concepts</span><span><b>{edges.length}</b> connections</span></div>
+            <span className="footer-tip"><Keyboard size={12}/> Press <kbd>N</kbd> to add · <kbd>⌘ K</kbd> for quick actions</span>
+            <span className="footer-zoom">Canvas · {layoutMode}</span>
+          </div>
         </section>
 
-        <aside className="sidebar right-sidebar">
-          <div className="assistant-heading">
-            <div className="assistant-icon"><FileJson size={17} /></div>
-            <div><strong>Import a ChatGPT map</strong><span>CHAT → JSON → CONNECT</span></div>
-          </div>
-          <p className="helper-copy">Ask ChatGPT to create a Connect diagram JSON file for your topic. Import that file here to render it as an editable knowledge graph. No API key or AI subscription is needed inside Connect.</p>
-          <div className="import-workflow">
-            <div className="import-step"><span>1</span><div><strong>Ask for a diagram</strong><small>Example: Enterohemorrhagic E. coli (EHEC)</small></div></div>
-            <div className="import-step"><span>2</span><div><strong>Download the JSON</strong><small>Save the .json file from this chat</small></div></div>
-            <div className="import-step"><span>3</span><div><strong>Import it here</strong><small>Connect renders it on the canvas</small></div></div>
-          </div>
-          <button className="primary-button full-button import-button" onClick={() => fileInputRef.current?.click()}>
-            <Upload size={16} /> Import diagram JSON
-          </button>
-          <div className="sidebar-divider" />
-          <div className="section-label">CANVAS TOOLS</div>
-          <button className="side-link" onClick={addNode}><Plus size={15} /> Add concept</button>
-          <button className="side-link" onClick={autoArrange}><RefreshCw size={15} /> Auto arrange</button>
-          <button className="side-link" onClick={exportJson}><Download size={15} /> Export current diagram</button>
-          <div className="sidebar-divider" />
-          <div className="section-label">CONCEPT INSPECTOR</div>
-          {selected ? (
-            <div className="inspector">
-              <label className="field-label" htmlFor="node-label">Concept name</label>
-              <input id="node-label" className="text-field" value={selected.data.label} onChange={(event) => updateSelected("label", event.target.value)} />
-              <label className="field-label" htmlFor="node-category">Category</label>
-              <input id="node-category" className="text-field" value={selected.data.category || ""} onChange={(event) => updateSelected("category", event.target.value)} />
-              <label className="field-label" htmlFor="node-details">Study notes</label>
-              <textarea id="node-details" className="command-box node-notes" value={selected.data.details || ""} onChange={(event) => updateSelected("details", event.target.value)} placeholder="Add details…" />
-              <button className="danger-button" onClick={deleteSelected}><Trash2 size={14} /> Delete concept</button>
+        {inspectorOpen ? (
+          <aside className="sidebar right-sidebar">
+            <div className="inspector-header">
+              <div><span className="section-label">DETAILS</span><h2>{selected ? "Concept inspector" : "Your map"}</h2></div>
+              <button className="subtle-icon" onClick={() => setInspectorOpen(false)} title="Close inspector"><X size={15}/></button>
             </div>
-          ) : <p className="helper-copy">Select any concept on the canvas to edit its title, category and study notes.</p>}
-        </aside>
+            {selected ? (
+              <div className="inspector">
+                <div className="selected-chip"><span className="selected-chip-dot"/>{selected.data.category || "Concept"}<span className="selected-node-id">{selected.id}</span></div>
+                <label className="field-label" htmlFor="node-label">Concept name</label>
+                <input id="node-label" className="text-field" value={selected.data.label} onChange={(event) => updateSelected("label", event.target.value)} />
+                <label className="field-label" htmlFor="node-category">Category</label>
+                <input id="node-category" className="text-field" value={selected.data.category || ""} onChange={(event) => updateSelected("category", event.target.value)} />
+                <label className="field-label" htmlFor="node-details">Study notes</label>
+                <textarea id="node-details" className="command-box node-notes" value={selected.data.details || ""} onChange={(event) => updateSelected("details", event.target.value)} placeholder="Write a useful explanation…" />
+                <div className="inspector-help">Changes are saved automatically in this browser.</div>
+                <button className="danger-button" onClick={deleteSelected}><Trash2 size={14}/> Delete concept</button>
+              </div>
+            ) : (
+              <div className="import-guide">
+                <div className="import-guide-art"><FileJson size={25}/><span><Check size={12}/></span></div>
+                <h3>Bring your ideas to life</h3>
+                <p>ChatGPT creates the structure. Connect turns it into an interactive map you can explore, edit and keep.</p>
+                <div className="guide-steps">
+                  <div><span>01</span><p><b>Ask ChatGPT</b><small>Describe a topic or paste your notes.</small></p></div>
+                  <div><span>02</span><p><b>Get your JSON</b><small>Download the Connect-compatible file.</small></p></div>
+                  <div><span>03</span><p><b>Import your map</b><small>Drop it here or choose the file.</small></p></div>
+                </div>
+                <button className="primary-button full-button" onClick={() => fileInputRef.current?.click()}><Upload size={15}/> Import diagram JSON</button>
+                <button className="text-action" onClick={() => setInspectorOpen(false)}>Give the canvas more room <ChevronRight size={13}/></button>
+              </div>
+            )}
+          </aside>
+        ) : null}
       </section>
+
+      <input ref={fileInputRef} type="file" accept="application/json,.json" hidden onChange={(event) => void importJson(event.target.files?.[0])}/>
+
+      {commandOpen ? (
+        <div className="command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
+          <div className="command-modal" role="dialog" aria-modal="true" aria-label="Quick actions">
+            <div className="command-search-row"><Search size={18}/><input ref={commandInputRef} value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Search actions or concepts…" /><kbd>ESC</kbd><button className="subtle-icon" onClick={() => setCommandOpen(false)} aria-label="Close"><X size={15}/></button></div>
+            <div className="command-results">
+              {filteredActions.length > 0 ? <div className="command-group-label">ACTIONS</div> : null}
+              {filteredActions.map((item) => {
+                const Icon = item.icon;
+                return <button className="command-item" key={item.id} onClick={() => runCommand(item.id)}><span className="command-item-icon"><Icon size={16}/></span><span className="command-item-copy"><b>{item.label}</b><small>{item.hint}</small></span>{item.shortcut ? <kbd>{item.shortcut}</kbd> : null}</button>;
+              })}
+              {filteredNodes.length > 0 ? <div className="command-group-label">MATCHING CONCEPTS</div> : null}
+              {filteredNodes.map((node) => <button className="command-item" key={node.id} onClick={() => runCommand("node:" + node.id)}><span className="command-item-icon concept-search-icon"><Workflow size={16}/></span><span className="command-item-copy"><b>{node.data.label}</b><small>{node.data.category || "Concept"} · {node.data.details || "No notes"}</small></span></button>)}
+              {filteredActions.length === 0 && filteredNodes.length === 0 ? <div className="command-empty">No matching actions or concepts.</div> : null}
+            </div>
+            <div className="command-modal-footer"><span><kbd>↵</kbd> Select an action</span><span><kbd>ESC</kbd> Close</span></div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }
