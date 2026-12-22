@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import {
   Background, Controls, Handle, MiniMap, MarkerType, Position, ReactFlow,
   addEdge, useEdgesState, useNodesState,
-  type Connection, type Edge, type Node, type NodeProps, type NodeTypes, type ReactFlowInstance,
+  type Connection, type Edge, type Node, type NodeProps, type ReactFlowInstance,
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { Download, Github, LayoutGrid, Plus, Sparkles, Trash2, Upload, Workflow, WandSparkles, RefreshCw } from "lucide-react";
@@ -42,7 +42,7 @@ function KnowledgeNode({ data, selected }: NodeProps<ConnectNode>) {
   );
 }
 
-const nodeTypes: NodeTypes = { knowledge: KnowledgeNode };
+const nodeTypes = { knowledge: KnowledgeNode };
 
 const initialNodes: ConnectNode[] = [
   { id: "root", type: "knowledge", position: { x: 260, y: 80 }, data: { label: "Your topic goes here", details: "Enter a topic or paste notes in Connect AI to generate a complete graph.", category: "Core" } },
@@ -76,7 +76,7 @@ async function arrangeGraph(nodes: ConnectNode[], edges: Edge[]): Promise<Connec
     })),
   });
   const positions = new Map(
-    (layout.children || []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }])
+    (layout.children || []).map((child) => [child.id, { x: child.x ?? 0, y: child.y ?? 0 }] as const)
   );
   return nodes.map((node) => ({ ...node, position: positions.get(node.id) || node.position }));
 }
