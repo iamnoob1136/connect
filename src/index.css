@@ -32,3 +32,12 @@
 @keyframes connect-pulse{50%{opacity:.25;transform:scale(.7)}}
 @media(max-width:1050px){.workspace{grid-template-columns:minmax(0,1fr) 270px}.left-sidebar{display:none}.right-sidebar{display:block}.right-sidebar{border-left:1px solid #252b38}}
 @media(max-width:680px){.app-shell{height:auto;min-height:100vh}.workspace{display:flex;flex-direction:column}.canvas-column{min-height:65vh;order:0}.right-sidebar{display:block;order:1;border-left:0;border-top:1px solid #252b38}.topbar{height:60px}.top-actions{gap:8px}.save-state{max-width:180px}.canvas-toolbar h1{font-size:13px}.canvas-footer{gap:10px}.canvas-footer span{font-size:8px}}
+
+
+/* ChatGPT-generated JSON import workflow */
+.import-workflow{display:flex;flex-direction:column;gap:12px;margin:18px 0 15px}
+.import-step{display:flex;align-items:flex-start;gap:10px}
+.import-step>span{display:grid;place-items:center;flex:0 0 22px;width:22px;height:22px;border:1px solid #485a83;border-radius:50%;background:#222f49;color:#c8d5ff;font-size:10px;font-weight:750}
+.import-step strong{display:block;color:#dbe3f5;font-size:10px;font-weight:700}
+.import-step small{display:block;margin-top:4px;color:#8794ad;font-size:9px;line-height:1.45}
+.import-button{min-height:42px}
