@@ -260,3 +260,50 @@ kbd{padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:va
 .media-add-button:disabled{opacity:.4;cursor:not-allowed}
 .media-size-note{margin-top:8px;color:var(--subtle);font-size:8px;line-height:1.5}
 .app-shell[data-theme="light"] .node-media-image,.app-shell[data-theme="light"] .node-media-video{border-color:rgba(76,91,122,.18);background:#e5e9f2}
+
+
+/* Direct-on-canvas editing and contextual quick actions */
+.workspace,.workspace.nav-collapsed,.workspace.inspector-closed,.workspace.nav-collapsed.inspector-closed{grid-template-columns:246px minmax(0,1fr)}
+.workspace.nav-collapsed,.workspace.nav-collapsed.inspector-closed{grid-template-columns:68px minmax(0,1fr)}
+.workspace.focus-mode{grid-template-columns:minmax(0,1fr)}
+.workspace.focus-mode .left-sidebar{display:none}
+.knowledge-node{width:286px;min-height:112px;padding:14px 15px 13px}
+.knowledge-node.selected{z-index:10}
+.node-quick-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:-3px 0 11px;padding:5px;border:1px solid rgba(145,167,255,.26);border-radius:9px;background:rgba(10,15,25,.76);box-shadow:0 5px 15px rgba(0,0,0,.18);backdrop-filter:blur(10px)}
+.node-quick-actions button{width:27px;height:27px;display:grid;place-items:center;border:1px solid transparent;border-radius:7px;background:rgba(130,151,244,.10);color:#cbd6ff;cursor:pointer;transition:background .14s ease,color .14s ease,transform .14s ease}
+.node-quick-actions button:hover{background:rgba(130,151,244,.27);color:#fff;transform:translateY(-1px)}
+.node-quick-actions button.node-action-danger{margin-left:auto;color:#ffb1bf;background:rgba(230,142,159,.10)}
+.node-quick-actions button.node-action-danger:hover{background:rgba(230,142,159,.24)}
+.node-inline-category,.node-inline-title,.node-inline-details{display:block;width:100%;min-width:0;border:1px solid rgba(151,171,220,.25);border-radius:7px;outline:none;background:rgba(8,13,23,.20);color:inherit}
+.node-inline-category{padding:3px 5px;background:rgba(130,151,244,.11);color:#cbd6ff;font-size:8px;font-weight:800;letter-spacing:.7px;text-transform:uppercase}
+.node-inline-title{margin-top:1px;padding:4px 5px;font-size:14px;font-weight:800;line-height:1.35}
+.node-inline-details{margin-top:8px;padding:8px;color:#d5deef;font-size:10px;line-height:1.5;resize:vertical}
+.node-inline-category:focus,.node-inline-title:focus,.node-inline-details:focus{border-color:#9aafff;box-shadow:0 0 0 2px rgba(130,151,244,.15)}
+.node-collapsed-hint{margin-top:8px;color:#9aa8c0;font-size:9px;font-style:italic}
+.node-media-list{max-height:250px;overflow:auto}
+.node-media-item{position:relative;min-width:0}
+.node-media-remove{position:absolute;top:5px;right:5px;width:24px;height:24px;display:grid;place-items:center;border:1px solid rgba(255,255,255,.24);border-radius:7px;background:rgba(12,16,26,.78);color:#fff;cursor:pointer}
+.node-media-remove:hover{background:rgba(180,55,80,.92)}
+.node-media-editing{padding-right:3px}
+.knowledge-node.collapsed{min-height:75px;padding-bottom:11px}
+.knowledge-node.collapsed .knowledge-category{margin-bottom:6px}
+.knowledge-node.collapsed .knowledge-title{margin:0}
+.app-shell[data-theme="light"] .node-quick-actions{background:rgba(241,244,252,.96);border-color:rgba(99,123,220,.25)}
+.app-shell[data-theme="light"] .node-quick-actions button{color:#5367b5}
+.app-shell[data-theme="light"] .node-inline-category,.app-shell[data-theme="light"] .node-inline-title,.app-shell[data-theme="light"] .node-inline-details{background:rgba(255,255,255,.76);color:#273047;border-color:rgba(76,91,122,.19)}
+.app-shell[data-theme="light"] .node-inline-category{color:#5367b5}
+.app-shell[data-theme="light"] .node-inline-details{color:#485166}
+@media(max-width:1120px){
+  .workspace,.workspace.nav-collapsed,.workspace.inspector-closed,.workspace.nav-collapsed.inspector-closed{grid-template-columns:220px minmax(0,1fr)}
+  .workspace.nav-collapsed,.workspace.nav-collapsed.inspector-closed{grid-template-columns:68px minmax(0,1fr)}
+}
+@media(max-width:900px){
+  .workspace,.workspace.nav-collapsed,.workspace.inspector-closed,.workspace.nav-collapsed.inspector-closed{grid-template-columns:205px minmax(0,1fr)}
+  .workspace.nav-collapsed,.workspace.nav-collapsed.inspector-closed{grid-template-columns:68px minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .workspace,.workspace.nav-collapsed,.workspace.inspector-closed,.workspace.nav-collapsed.inspector-closed{display:flex;flex-direction:column}
+  .knowledge-node{width:260px}
+  .node-quick-actions{gap:3px}
+  .node-quick-actions button{width:25px;height:25px}
+}
