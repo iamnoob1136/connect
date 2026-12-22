@@ -18,8 +18,8 @@ Connect does not call an AI provider and does not require an API key. Diagram ge
 - Automatic graph layout using ELK.js
 - Editable concept titles, categories, and study notes
 - Add, delete, and connect concepts
-- Attach up to four photos/videos to each concept
-- Per-photo limit: 15 MB; per-video limit: 80 MB
+- Attach up to 20 photos and 4 videos to each concept
+- Per-photo limit: 10 MB; per-video limit: 80 MB
 - Media stored in browser IndexedDB and bundled into exported JSON
 - Drag-and-drop JSON import onto the canvas
 - Light and dark appearance modes
