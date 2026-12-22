@@ -5,7 +5,7 @@ import {
   type Connection, type Edge, type Node, type NodeProps, type ReactFlowInstance,
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
-import { Download, Github, LayoutGrid, Plus, Sparkles, Trash2, Upload, Workflow, WandSparkles, RefreshCw } from "lucide-react";
+import { Download, FileJson, Github, LayoutGrid, Plus, RefreshCw, Trash2, Upload, Workflow } from "lucide-react";
 
 type NodeData = { label: string; details?: string; category?: string };
 type ConnectNode = Node<NodeData>;
@@ -18,13 +18,6 @@ type DiagramFile = {
   layout: { mode: "automatic" | "manual" | "hybrid"; direction: "DOWN" | "RIGHT" };
   viewport?: { x: number; y: number; zoom: number };
 };
-type GeneratedDiagram = {
-  title: string;
-  summary: string;
-  nodes: Array<{ id: string; label: string; details: string; category: string }>;
-  edges: Array<{ source: string; target: string; label: string }>;
-};
-
 const elk = new ELK();
 
 const categoryClass = (category?: string) =>
@@ -87,11 +80,8 @@ export default function App() {
   const [title, setTitle] = useState("My first Connect diagram");
   const [diagramType, setDiagramType] = useState<DiagramFile["diagramType"]>("knowledge-graph");
   const [layoutMode, setLayoutMode] = useState<DiagramFile["layout"]["mode"]>("manual");
-  const [command, setCommand] = useState("");
-  const [summary, setSummary] = useState("Start with a topic, a question, or your class notes. Connect will build the map for you.");
   const [notice, setNotice] = useState("Ready when you are");
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const flowRef = useRef<ReactFlowInstance<ConnectNode, Edge> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -129,53 +119,6 @@ export default function App() {
     }]);
     setSelectedNode(id);
     setNotice("Node added · edit it in the inspector");
-  };
-
-  const generateDiagram = async () => {
-    if (!command.trim()) {
-      setNotice("Enter a topic or paste notes first");
-      return;
-    }
-    setLoading(true);
-    setNotice("Building your knowledge graph…");
-    try {
-      const response = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: command.trim() }),
-      });
-      const result = await response.json() as GeneratedDiagram & { error?: string };
-      if (!response.ok) throw new Error(result.error || "Could not generate this diagram.");
-
-      const nextNodes: ConnectNode[] = result.nodes.map((node) => ({
-        id: node.id,
-        type: "knowledge",
-        position: { x: 0, y: 0 },
-        data: { label: node.label, details: node.details, category: node.category },
-      }));
-      const nextEdges: Edge[] = result.edges.map((edge, index) => ({
-        id: "edge-" + index + "-" + edge.source + "-" + edge.target,
-        source: edge.source,
-        target: edge.target,
-        label: edge.label,
-        type: "smoothstep",
-        markerEnd: { type: MarkerType.ArrowClosed },
-      }));
-      const laidOutNodes = await arrangeGraph(nextNodes, nextEdges);
-      setNodes(laidOutNodes);
-      setEdges(nextEdges);
-      setTitle(result.title);
-      setSummary(result.summary);
-      setDiagramType("knowledge-graph");
-      setLayoutMode("automatic");
-      setSelectedNode(null);
-      setNotice("Generated " + nextNodes.length + " concepts · " + nextEdges.length + " relationships");
-      window.setTimeout(() => flowRef.current?.fitView({ padding: 0.18, duration: 500 }), 80);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Something went wrong. Please try again.");
-    } finally {
-      setLoading(false);
-    }
   };
 
   const autoArrange = async () => {
@@ -236,7 +179,6 @@ export default function App() {
       setTitle(parsed.title || "Imported diagram");
       setDiagramType(parsed.diagramType || "knowledge-graph");
       setLayoutMode(parsed.layout?.mode || "manual");
-      setSummary("Imported diagram. Select any concept to edit its title and notes.");
       setSelectedNode(null);
       setNotice("Imported " + file.name);
       window.setTimeout(() => flowRef.current?.fitView({ padding: 0.18 }), 80);
@@ -257,7 +199,7 @@ export default function App() {
           <div><strong>connect</strong><span>AI KNOWLEDGE WORKSPACE</span></div>
         </div>
         <div className="top-actions">
-          <span className="save-state"><i className={loading ? "pulse-dot" : ""} />{notice}</span>
+          <span className="save-state"><i />{notice}</span>
           <a className="icon-button" href="https://github.com/iamnoob1136/connect" target="_blank" rel="noreferrer" title="Open GitHub repository"><Github size={17} /></a>
         </div>
       </header>
@@ -314,31 +256,23 @@ export default function App() {
 
         <aside className="sidebar right-sidebar">
           <div className="assistant-heading">
-            <div className="assistant-icon"><WandSparkles size={17} /></div>
-            <div><strong>Build with AI</strong><span>TOPIC → KNOWLEDGE GRAPH</span></div>
+            <div className="assistant-icon"><FileJson size={17} /></div>
+            <div><strong>Import a ChatGPT map</strong><span>CHAT → JSON → CONNECT</span></div>
           </div>
-          <p className="helper-copy">Type a topic, ask a question, or paste your lecture notes. Connect turns it into a connected, editable map.</p>
-          <label className="field-label" htmlFor="command">WHAT SHOULD WE MAP?</label>
-          <textarea
-            id="command"
-            className="command-box"
-            value={command}
-            onChange={(event) => setCommand(event.target.value)}
-            placeholder={"Enterohemorrhagic E. coli (EHEC)
-
-or paste your class notes here…"}
-          />
-          <div className="prompt-examples">
-            <button onClick={() => setCommand("Enterohemorrhagic E. coli (EHEC): microbiology, virulence factors, pathogenesis, clinical features, HUS, diagnosis and treatment.")}>EHEC</button>
-            <button onClick={() => setCommand("Nephrotic syndrome: definition, causes, pathophysiology, clinical features, investigations, complications and management.")}>Nephrotic syndrome</button>
+          <p className="helper-copy">Ask ChatGPT to create a Connect diagram JSON file for your topic. Import that file here to render it as an editable knowledge graph. No API key or AI subscription is needed inside Connect.</p>
+          <div className="import-workflow">
+            <div className="import-step"><span>1</span><div><strong>Ask for a diagram</strong><small>Example: Enterohemorrhagic E. coli (EHEC)</small></div></div>
+            <div className="import-step"><span>2</span><div><strong>Download the JSON</strong><small>Save the .json file from this chat</small></div></div>
+            <div className="import-step"><span>3</span><div><strong>Import it here</strong><small>Connect renders it on the canvas</small></div></div>
           </div>
-          <button className="primary-button full-button generate-button" onClick={() => void generateDiagram()} disabled={loading}>
-            {loading ? <><RefreshCw size={16} className="spin-icon" /> Building your map…</> : <><Sparkles size={16} /> Generate knowledge graph</>}
+          <button className="primary-button full-button import-button" onClick={() => fileInputRef.current?.click()}>
+            <Upload size={16} /> Import diagram JSON
           </button>
-          <div className="generation-summary">
-            <div className="section-label">MAP OVERVIEW</div>
-            <p>{summary}</p>
-          </div>
+          <div className="sidebar-divider" />
+          <div className="section-label">CANVAS TOOLS</div>
+          <button className="side-link" onClick={addNode}><Plus size={15} /> Add concept</button>
+          <button className="side-link" onClick={autoArrange}><RefreshCw size={15} /> Auto arrange</button>
+          <button className="side-link" onClick={exportJson}><Download size={15} /> Export current diagram</button>
           <div className="sidebar-divider" />
           <div className="section-label">CONCEPT INSPECTOR</div>
           {selected ? (
