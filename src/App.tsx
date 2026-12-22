@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background, Controls, Handle, MiniMap, MarkerType, Position, ReactFlow,
-  addEdge, useEdgesState, useNodesState,
+  addEdge, useEdgesState, useNodesState, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps, type ReactFlowInstance,
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import {
-  Check, ChevronLeft, ChevronRight, Download, FileJson, Focus,
-  Github, LayoutGrid, Moon, Plus, RefreshCw, Search, Settings2,
+  ChevronLeft, ChevronRight, ChevronDown, Download, FileJson, Focus,
+  Github, GitBranch, LayoutGrid, Moon, Plus, PlusCircle, RefreshCw, Search,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
-  PanelRightClose, PanelRightOpen, Maximize2, Keyboard, ImagePlus, Video,
+  Maximize2, Keyboard, ImagePlus, Video, StickyNote, Copy, Expand, Shrink,
 } from "lucide-react";
 
 type NodeMedia = { id: string; name: string; mimeType: string; size: number; kind: "image" | "video" };
-type NodeData = { label: string; details?: string; category?: string; media?: NodeMedia[] };
+type NodeData = { label: string; details?: string; category?: string; media?: NodeMedia[]; collapsed?: boolean };
 type ConnectNode = Node<NodeData>;
 type DiagramFile = {
   schemaVersion: "1.0";
@@ -119,20 +119,23 @@ function dataUrlToBlob(dataUrl: string): Blob {
 const categoryClass = (category?: string) =>
   (category || "concept").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-function KnowledgeNode({ data, selected }: NodeProps<ConnectNode>) {
+function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
+  const { updateNodeData, getNode, addNodes, addEdges, deleteElements } = useReactFlow<ConnectNode, Edge>();
   const [previews, setPreviews] = useState<Array<{ id: string; url: string; kind: "image" | "video" }>>([]);
+  const collapsed = Boolean(data.collapsed);
+  const media = data.media || [];
 
   useEffect(() => {
     let cancelled = false;
     const createdUrls: string[] = [];
     const load = async () => {
-      const next = await Promise.all((data.media || []).map(async (media) => {
+      const next = await Promise.all(media.map(async (item) => {
         try {
-          const blob = await readMediaBlob(media.id);
+          const blob = await readMediaBlob(item.id);
           if (!blob) return null;
           const url = URL.createObjectURL(blob);
           createdUrls.push(url);
-          return { id: media.id, url, kind: media.kind };
+          return { id: item.id, url, kind: item.kind };
         } catch {
           return null;
         }
@@ -148,28 +151,134 @@ function KnowledgeNode({ data, selected }: NodeProps<ConnectNode>) {
       cancelled = true;
       createdUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [data.media]);
+  }, [media]);
+
+  const createConnectedConcept = () => {
+    const current = getNode(id);
+    if (!current) return;
+    const nextId = "node-" + crypto.randomUUID().slice(0, 8);
+    addNodes({
+      id: nextId, type: "knowledge",
+      position: { x: current.position.x + 340, y: current.position.y + 35 },
+      data: { label: "New concept", details: "Click this node to edit it here.", category: "Concept" },
+    });
+    addEdges({
+      id: "edge-" + crypto.randomUUID().slice(0, 8), source: id, target: nextId,
+      label: "includes", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed },
+    });
+  };
+
+  const createQuickNote = () => {
+    const current = getNode(id);
+    if (!current) return;
+    const noteId = "note-" + crypto.randomUUID().slice(0, 8);
+    addNodes({
+      id: noteId, type: "knowledge",
+      position: { x: current.position.x + 320, y: current.position.y + 170 },
+      data: { label: "Quick note", details: "Write your note here…", category: "Quick note" },
+    });
+    addEdges({
+      id: "edge-" + crypto.randomUUID().slice(0, 8), source: id, target: noteId,
+      label: "note", type: "smoothstep", style: { strokeDasharray: "5 5" },
+      markerEnd: { type: MarkerType.ArrowClosed },
+    });
+  };
+
+  const createQuickFlow = () => {
+    const current = getNode(id);
+    if (!current) return;
+    const flowId = crypto.randomUUID().slice(0, 8);
+    const steps: ConnectNode[] = [
+      { id: "flow-start-" + flowId, type: "knowledge", position: { x: current.position.x + 350, y: current.position.y - 70 }, data: { label: "Start", details: "Define the starting point.", category: "Flow · Start" } },
+      { id: "flow-action-" + flowId, type: "knowledge", position: { x: current.position.x + 350, y: current.position.y + 100 }, data: { label: "Process", details: "Describe the action or decision.", category: "Flow · Process" } },
+      { id: "flow-end-" + flowId, type: "knowledge", position: { x: current.position.x + 350, y: current.position.y + 270 }, data: { label: "End", details: "Describe the outcome.", category: "Flow · End" } },
+    ];
+    addNodes(steps);
+    addEdges([
+      { id: "edge-" + crypto.randomUUID().slice(0, 8), source: id, target: steps[0].id, label: "starts", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
+      { id: "edge-" + crypto.randomUUID().slice(0, 8), source: steps[0].id, target: steps[1].id, label: "then", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
+      { id: "edge-" + crypto.randomUUID().slice(0, 8), source: steps[1].id, target: steps[2].id, label: "then", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
+    ]);
+  };
+
+  const duplicateNode = () => {
+    const current = getNode(id);
+    if (!current) return;
+    addNodes({
+      id: "copy-" + crypto.randomUUID().slice(0, 8), type: "knowledge",
+      position: { x: current.position.x + 35, y: current.position.y + 210 },
+      data: { ...current.data, label: current.data.label + " (copy)", media: [] },
+    });
+  };
+
+  const removeCurrentNode = () => {
+    const current = getNode(id);
+    if (!current) return;
+    (current.data.media || []).forEach((item) => void deleteMediaBlob(item.id));
+    void deleteElements({ nodes: [current] });
+  };
+
+  const attach = (kind: "image" | "video") => {
+    window.dispatchEvent(new CustomEvent("connect:attach-media", { detail: { nodeId: id, kind } }));
+  };
+
+  const removeAttachment = (mediaId: string) => {
+    updateNodeData(id, { media: media.filter((item) => item.id !== mediaId) });
+    void deleteMediaBlob(mediaId);
+  };
 
   return (
-    <div className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "")}>
+    <div className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "") + (collapsed ? " collapsed" : "")}>
       <Handle type="target" position={Position.Left} />
-      <div className="knowledge-category">{data.category || "CONCEPT"}</div>
-      <div className="knowledge-title">{data.label}</div>
-      {data.details ? <div className="knowledge-details">{data.details}</div> : null}
-      {previews.length > 0 ? (
-        <div className="node-media-list nodrag nopan nowheel">
-          {previews.slice(0, 2).map((media) => media.kind === "image"
-            ? <img key={media.id} src={media.url} alt="" className="node-media-image" />
-            : <video key={media.id} src={media.url} className="node-media-video" controls preload="metadata" playsInline />
-          )}
-          {previews.length > 2 ? <span className="node-media-more">+{previews.length - 2} more attachments</span> : null}
+      {selected ? (
+        <div className="node-quick-actions nodrag nopan nowheel" onPointerDown={(event) => event.stopPropagation()}>
+          <button title="Add connected concept" aria-label="Add connected concept" onClick={createConnectedConcept}><PlusCircle size={14}/></button>
+          <button title="Add quick note" aria-label="Add quick note" onClick={createQuickNote}><StickyNote size={14}/></button>
+          <button title="Add quick flowchart" aria-label="Add quick flowchart" onClick={createQuickFlow}><GitBranch size={14}/></button>
+          <button title="Attach photo" aria-label="Attach photo" onClick={() => attach("image")}><ImagePlus size={14}/></button>
+          <button title="Attach video" aria-label="Attach video" onClick={() => attach("video")}><Video size={14}/></button>
+          <button title={collapsed ? "Expand concept" : "Collapse concept"} aria-label={collapsed ? "Expand concept" : "Collapse concept"} onClick={() => updateNodeData(id, { collapsed: !collapsed })}>{collapsed ? <Expand size={14}/> : <Shrink size={14}/>}</button>
+          <button title="Duplicate concept" aria-label="Duplicate concept" onClick={duplicateNode}><Copy size={14}/></button>
+          <button className="node-action-danger" title="Delete concept" aria-label="Delete concept" onClick={removeCurrentNode}><Trash2 size={14}/></button>
         </div>
       ) : null}
+      <div className="knowledge-category">{selected ? (
+        <input className="node-inline-category nodrag" aria-label="Edit concept category" value={data.category || ""} placeholder="Category"
+          onPointerDown={(event) => event.stopPropagation()}
+          onChange={(event) => updateNodeData(id, { category: event.target.value })}/>
+      ) : (data.category || "CONCEPT")}</div>
+      {selected ? (
+        <input className="node-inline-title nodrag" aria-label="Edit concept name" value={data.label}
+          onPointerDown={(event) => event.stopPropagation()}
+          onChange={(event) => updateNodeData(id, { label: event.target.value })}/>
+      ) : <div className="knowledge-title">{data.label}</div>}
+      {!collapsed ? (
+        <>
+          {selected ? (
+            <textarea className="node-inline-details nodrag nowheel" aria-label="Edit concept notes" rows={3}
+              value={data.details || ""} placeholder="Write notes or an explanation directly on this concept…"
+              onPointerDown={(event) => event.stopPropagation()}
+              onChange={(event) => updateNodeData(id, { details: event.target.value })}/>
+          ) : (data.details ? <div className="knowledge-details">{data.details}</div> : null)}
+          {previews.length > 0 ? (
+            <div className={"node-media-list nodrag nopan nowheel" + (selected ? " node-media-editing" : "")}>
+              {previews.slice(0, selected ? 24 : 2).map((item) => (
+                <div className="node-media-item" key={item.id}>
+                  {item.kind === "image"
+                    ? <img src={item.url} alt={media.find((entry) => entry.id === item.id)?.name || "Attachment"} className="node-media-image"/>
+                    : <video src={item.url} className="node-media-video" controls preload="metadata" playsInline/>}
+                  {selected ? <button className="node-media-remove" title="Remove attachment" aria-label="Remove attachment" onClick={() => removeAttachment(item.id)}><X size={12}/></button> : null}
+                </div>
+              ))}
+              {previews.length > (selected ? 24 : 2) ? <span className="node-media-more">+{previews.length - (selected ? 24 : 2)} more attachments</span> : null}
+            </div>
+          ) : null}
+        </>
+      ) : <div className="node-collapsed-hint">Content collapsed · use the expand button to show notes and media</div>}
       <Handle type="source" position={Position.Right} />
     </div>
   );
 }
-
 const nodeTypes = { knowledge: KnowledgeNode };
 
 const initialNodes: ConnectNode[] = [
@@ -222,7 +331,6 @@ export default function App() {
     catch { return "dark"; }
   });
   const [navOpen, setNavOpen] = useState(true);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
@@ -232,6 +340,17 @@ export default function App() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const commandInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleAttach = (event: Event) => {
+      const detail = (event as CustomEvent<{ nodeId: string; kind: "image" | "video" }>).detail;
+      if (!detail?.nodeId) return;
+      setSelectedNode(detail.nodeId);
+      window.setTimeout(() => (detail.kind === "image" ? photoInputRef : videoInputRef).current?.click(), 0);
+    };
+    window.addEventListener("connect:attach-media", handleAttach);
+    return () => window.removeEventListener("connect:attach-media", handleAttach);
+  }, []);
 
   const fileData = useMemo<DiagramFile>(() => ({
     schemaVersion: "1.0",
@@ -304,8 +423,50 @@ export default function App() {
       data: { label: "New concept", details: "Add a short explanation here.", category: "Concept" },
     }]);
     setSelectedNode(id);
-    setInspectorOpen(true);
     setNotice("Concept added");
+  };
+
+  const addQuickNote = () => {
+    const anchor = nodes.find((node) => node.id === selectedNode);
+    const id = "note-" + crypto.randomUUID().slice(0, 8);
+    const position = anchor
+      ? { x: anchor.position.x + 330, y: anchor.position.y + 150 }
+      : flowRef.current?.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }) ?? { x: 300, y: 250 };
+    setNodes((current) => [...current, { id, type: "knowledge", position, data: { label: "Quick note", details: "Write your note here…", category: "Quick note" } }]);
+    if (anchor) setEdges((current) => [...current, {
+      id: "edge-" + crypto.randomUUID().slice(0, 8), source: anchor.id, target: id,
+      label: "note", type: "smoothstep", style: { strokeDasharray: "5 5" },
+      markerEnd: { type: MarkerType.ArrowClosed },
+    }]);
+    setSelectedNode(id);
+    setNotice("Quick note added");
+  };
+
+  const addQuickFlow = () => {
+    const anchor = nodes.find((node) => node.id === selectedNode);
+    const flowId = crypto.randomUUID().slice(0, 8);
+    const origin = anchor
+      ? { x: anchor.position.x + 350, y: anchor.position.y - 60 }
+      : flowRef.current?.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }) ?? { x: 300, y: 250 };
+    const steps: ConnectNode[] = [
+      { id: "flow-start-" + flowId, type: "knowledge", position: origin, data: { label: "Start", details: "Define the starting point.", category: "Flow · Start" } },
+      { id: "flow-action-" + flowId, type: "knowledge", position: { x: origin.x + 330, y: origin.y + 160 }, data: { label: "Process", details: "Describe the action or decision.", category: "Flow · Process" } },
+      { id: "flow-end-" + flowId, type: "knowledge", position: { x: origin.x + 660, y: origin.y + 320 }, data: { label: "End", details: "Describe the outcome.", category: "Flow · End" } },
+    ];
+    setNodes((current) => [...current, ...steps]);
+    setEdges((current) => [
+      ...current,
+      ...(anchor ? [{ id: "edge-" + crypto.randomUUID().slice(0, 8), source: anchor.id, target: steps[0].id, label: "starts", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } }] : []),
+      { id: "edge-" + crypto.randomUUID().slice(0, 8), source: steps[0].id, target: steps[1].id, label: "then", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
+      { id: "edge-" + crypto.randomUUID().slice(0, 8), source: steps[1].id, target: steps[2].id, label: "then", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
+    ]);
+    setSelectedNode(steps[0].id);
+    setNotice("Quick flowchart added · click each step to edit");
+  };
+
+  const setAllCollapsed = (collapsed: boolean) => {
+    setNodes((current) => current.map((node) => ({ ...node, data: { ...node.data, collapsed } })));
+    setNotice(collapsed ? "All concepts collapsed" : "All concepts expanded");
   };
 
   const autoArrange = async () => {
@@ -318,13 +479,6 @@ export default function App() {
     } catch {
       setNotice("Could not arrange this diagram");
     }
-  };
-
-  const updateSelected = (field: "label" | "details" | "category", value: string) => {
-    if (!selectedNode) return;
-    setNodes((current) => current.map((node) => node.id === selectedNode
-      ? { ...node, data: { ...node.data, [field]: value } }
-      : node));
   };
 
   const deleteSelected = () => {
@@ -377,15 +531,6 @@ export default function App() {
       if (kind === "image" && photoInputRef.current) photoInputRef.current.value = "";
       if (kind === "video" && videoInputRef.current) videoInputRef.current.value = "";
     }
-  };
-
-  const removeMedia = (mediaId: string) => {
-    if (!selectedNode) return;
-    setNodes((current) => current.map((node) => node.id === selectedNode
-      ? { ...node, data: { ...node.data, media: (node.data.media || []).filter((media) => media.id !== mediaId) } }
-      : node));
-    void deleteMediaBlob(mediaId);
-    setNotice("Attachment removed");
   };
 
   const exportJson = async () => {
@@ -466,7 +611,6 @@ export default function App() {
       setDiagramType(parsed.diagramType || "knowledge-graph");
       setLayoutMode(parsed.layout?.mode || "manual");
       setSelectedNode(null);
-      setInspectorOpen(true);
       setNotice("Imported " + file.name);
       window.setTimeout(() => flowRef.current?.fitView({ padding: 0.2, duration: 450 }), 80);
     } catch (error) {
@@ -485,17 +629,21 @@ export default function App() {
   const runCommand = (action: string) => {
     setCommandOpen(false);
     if (action === "add") addNode();
+    if (action === "quick-note") addQuickNote();
+    if (action === "quick-flow") addQuickFlow();
+    if (action === "collapse-all") setAllCollapsed(true);
+    if (action === "expand-all") setAllCollapsed(false);
+    if (action === "attach-photo" && selectedNode) photoInputRef.current?.click();
+    if (action === "attach-video" && selectedNode) videoInputRef.current?.click();
     if (action === "import") fileInputRef.current?.click();
     if (action === "export") exportJson();
     if (action === "arrange") void autoArrange();
     if (action === "theme") setTheme((current) => current === "dark" ? "light" : "dark");
     if (action === "focus") setFocusMode((current) => !current);
-    if (action === "inspector") setInspectorOpen((current) => !current);
     if (action === "navigation") setNavOpen((current) => !current);
     if (action.startsWith("node:")) {
       const id = action.slice(5);
       setSelectedNode(id);
-      setInspectorOpen(true);
       const node = nodes.find((item) => item.id === id);
       if (node) window.setTimeout(() => flowRef.current?.fitView({ nodes: [node], padding: 0.55, duration: 400 }), 50);
     }
@@ -532,16 +680,20 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  const selected = nodes.find((node) => node.id === selectedNode);
   const normalizedQuery = commandQuery.trim().toLowerCase();
   const actions = [
-    { id: "add", label: "Add a concept", hint: "Create a new node", icon: Plus, shortcut: "N" },
+    { id: "add", label: "Add concept", hint: "Create a connected idea", icon: Plus, shortcut: "N" },
+    { id: "quick-note", label: "Quick note", hint: "Drop an editable note on the canvas", icon: StickyNote, shortcut: "" },
+    { id: "quick-flow", label: "Quick flowchart", hint: "Create a Start → Process → End flow", icon: GitBranch, shortcut: "" },
+    { id: "collapse-all", label: "Collapse all concepts", hint: "Hide notes and media to clear the canvas", icon: Shrink, shortcut: "" },
+    { id: "expand-all", label: "Expand all concepts", hint: "Show notes and media on every concept", icon: Expand, shortcut: "" },
+    { id: "attach-photo", label: "Attach photo to selected concept", hint: "Add a reference image to the selected node", icon: ImagePlus, shortcut: "" },
+    { id: "attach-video", label: "Attach video to selected concept", hint: "Add a video to the selected node", icon: Video, shortcut: "" },
+    { id: "arrange", label: "Auto arrange canvas", hint: "Organise all concepts", icon: RefreshCw, shortcut: "" },
     { id: "import", label: "Import diagram JSON", hint: "Load a ChatGPT-generated map", icon: Upload, shortcut: "" },
     { id: "export", label: "Export diagram", hint: "Download a JSON backup", icon: Download, shortcut: "" },
-    { id: "arrange", label: "Auto arrange canvas", hint: "Organise all concepts", icon: RefreshCw, shortcut: "" },
-    { id: "theme", label: "Switch appearance", hint: "Toggle light and dark mode", icon: theme === "dark" ? Sun : Moon, shortcut: "" },
     { id: "focus", label: "Toggle focus mode", hint: "Give the canvas more space", icon: Focus, shortcut: "" },
-    { id: "inspector", label: "Toggle concept inspector", hint: "Show or hide the right panel", icon: Settings2, shortcut: "" },
+    { id: "theme", label: "Switch appearance", hint: "Toggle light and dark mode", icon: theme === "dark" ? Sun : Moon, shortcut: "" },
     { id: "navigation", label: "Toggle navigation", hint: "Show or hide the left panel", icon: LayoutGrid, shortcut: "" },
   ];
   const filteredActions = actions.filter((item) => (item.label + " " + item.hint).toLowerCase().includes(normalizedQuery));
@@ -572,14 +724,11 @@ export default function App() {
             {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
           </button>
           <button className="icon-button" onClick={() => setFocusMode((value) => !value)} title="Toggle focus mode" aria-label="Toggle focus mode"><Focus size={17} /></button>
-          <button className="icon-button panel-toggle" onClick={() => setInspectorOpen((value) => !value)} title={inspectorOpen ? "Hide inspector" : "Show inspector"} aria-label="Toggle inspector">
-            {inspectorOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
-          </button>
           <a className="icon-button github-link" href="https://github.com/iamnoob1136/connect" target="_blank" rel="noreferrer" title="Open GitHub repository" aria-label="Open GitHub repository"><Github size={17} /></a>
         </div>
       </header>
 
-      <section className={"workspace" + (!navOpen ? " nav-collapsed" : "") + (!inspectorOpen ? " inspector-closed" : "") + (focusMode ? " focus-mode" : "")}>
+      <section className={"workspace" + (!navOpen ? " nav-collapsed" : "") + (focusMode ? " focus-mode" : "")}>
         <aside className={"sidebar left-sidebar" + (!navOpen ? " collapsed" : "")}>
           {navOpen ? (
             <>
@@ -648,7 +797,7 @@ export default function App() {
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
               onInit={(instance) => { flowRef.current = instance; }}
-              onNodeClick={(_, node) => { setSelectedNode(node.id); setInspectorOpen(true); }}
+              onNodeClick={(_, node) => { setSelectedNode(node.id); }}
               onPaneClick={() => setSelectedNode(null)}
               fitView
               fitViewOptions={{ padding: 0.2 }}
@@ -673,60 +822,6 @@ export default function App() {
             <span className="footer-zoom">Canvas · {layoutMode}</span>
           </div>
         </section>
-
-        {inspectorOpen ? (
-          <aside className="sidebar right-sidebar">
-            <div className="inspector-header">
-              <div><span className="section-label">DETAILS</span><h2>{selected ? "Concept inspector" : "Your map"}</h2></div>
-              <button className="subtle-icon" onClick={() => setInspectorOpen(false)} title="Close inspector"><X size={15}/></button>
-            </div>
-            {selected ? (
-              <div className="inspector">
-                <div className="selected-chip"><span className="selected-chip-dot"/>{selected.data.category || "Concept"}<span className="selected-node-id">{selected.id}</span></div>
-                <label className="field-label" htmlFor="node-label">Concept name</label>
-                <input id="node-label" className="text-field" value={selected.data.label} onChange={(event) => updateSelected("label", event.target.value)} />
-                <label className="field-label" htmlFor="node-category">Category</label>
-                <input id="node-category" className="text-field" value={selected.data.category || ""} onChange={(event) => updateSelected("category", event.target.value)} />
-                <label className="field-label" htmlFor="node-details">Study notes</label>
-                <textarea id="node-details" className="command-box node-notes" value={selected.data.details || ""} onChange={(event) => updateSelected("details", event.target.value)} placeholder="Write a useful explanation…" />
-                <div className="media-editor">
-                  <div className="media-editor-heading"><span className="field-label">MEDIA ATTACHMENTS</span><span className="media-limit">{(selected.data.media || []).length}/4</span></div>
-                  {(selected.data.media || []).length > 0 ? (
-                    <div className="media-attachment-list">
-                      {(selected.data.media || []).map((media) => (
-                        <div className="media-attachment-row" key={media.id}>
-                          <span className="media-file-icon">{media.kind === "image" ? <ImagePlus size={14}/> : <Video size={14}/>}</span>
-                          <span className="media-file-name" title={media.name}>{media.name}<small>{media.kind} · {(media.size / (1024 * 1024)).toFixed(1)} MB</small></span>
-                          <button className="media-remove" onClick={() => removeMedia(media.id)} title="Remove attachment" aria-label={"Remove " + media.name}><X size={13}/></button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : <p className="media-empty">Add a reference photo, clinical image, diagram or short video to this concept.</p>}
-                  <div className="media-add-actions">
-                    <button className="media-add-button" onClick={() => photoInputRef.current?.click()} disabled={(selected.data.media || []).filter((media) => media.kind === "image").length >= MAX_PHOTOS_PER_NODE}><ImagePlus size={14}/> Add photo ({(selected.data.media || []).filter((media) => media.kind === "image").length}/{MAX_PHOTOS_PER_NODE})</button>
-                    <button className="media-add-button" onClick={() => videoInputRef.current?.click()} disabled={(selected.data.media || []).filter((media) => media.kind === "video").length >= MAX_VIDEOS_PER_NODE}><Video size={14}/> Add video ({(selected.data.media || []).filter((media) => media.kind === "video").length}/{MAX_VIDEOS_PER_NODE})</button>
-                  </div>
-                  <div className="media-size-note">Up to 20 photos (10 MB each) and 4 videos (80 MB each) per concept. Attachments are bundled in JSON exports.</div>
-                </div>
-                <div className="inspector-help">Changes are saved automatically in this browser.</div>
-                <button className="danger-button" onClick={deleteSelected}><Trash2 size={14}/> Delete concept</button>
-              </div>
-            ) : (
-              <div className="import-guide">
-                <div className="import-guide-art"><FileJson size={25}/><span><Check size={12}/></span></div>
-                <h3>Bring your ideas to life</h3>
-                <p>ChatGPT creates the structure. Connect turns it into an interactive map you can explore, edit and keep.</p>
-                <div className="guide-steps">
-                  <div><span>01</span><p><b>Ask ChatGPT</b><small>Describe a topic or paste your notes.</small></p></div>
-                  <div><span>02</span><p><b>Get your JSON</b><small>Download the Connect-compatible file.</small></p></div>
-                  <div><span>03</span><p><b>Import your map</b><small>Drop it here or choose the file.</small></p></div>
-                </div>
-                <button className="primary-button full-button" onClick={() => fileInputRef.current?.click()}><Upload size={15}/> Import diagram JSON</button>
-                <button className="text-action" onClick={() => setInspectorOpen(false)}>Give the canvas more room <ChevronRight size={13}/></button>
-              </div>
-            )}
-          </aside>
-        ) : null}
       </section>
 
       <input ref={fileInputRef} type="file" accept="application/json,.json" hidden onChange={(event) => void importJson(event.target.files?.[0])}/>
