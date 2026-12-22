@@ -103,9 +103,10 @@ function dataUrlToBlob(dataUrl: string): Blob {
   const body = match[3] || "";
   if (match[2]) {
     const binary = atob(body);
-    const bytes = new Uint8Array(binary.length);
+    const buffer = new ArrayBuffer(binary.length);
+    const bytes = new Uint8Array(buffer);
     for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-    return new Blob([bytes], { type: mimeType });
+    return new Blob([buffer], { type: mimeType });
   }
   return new Blob([decodeURIComponent(body)], { type: mimeType });
 }
@@ -191,7 +192,7 @@ async function arrangeGraph(nodes: ConnectNode[], edges: Edge[]): Promise<Connec
       "elk.layered.spacing.nodeNodeBetweenLayers": "82",
       "elk.layered.spacing.edgeNodeBetweenLayers": "28",
     },
-    children: nodes.map((node) => ({ id: node.id, width: 250, height: node.data.media?.length ? 230 : 142 })),
+    children: nodes.map((node) => ({ id: node.id, width: 250, height: node.data.media?.length ? 160 + Math.min(node.data.media.length, 2) * 140 : 142 })),
     edges: edges.map((edge, index) => ({
       id: edge.id || "edge-" + index,
       sources: [edge.source],
@@ -414,7 +415,22 @@ export default function App() {
       }
       const ids = new Set(parsed.graph.nodes.map((node) => node.id));
       if (
-        parsed.graph.nodes.some((node) => typeof node.id !== "string" || !node.data || typeof node.data !== "object") ||
+        parsed.graph.nodes.some((node) =>
+          typeof node.id !== "string" ||
+          !node.data ||
+          typeof node.data !== "object" ||
+          (node.data.media !== undefined && (
+            !Array.isArray(node.data.media) ||
+            node.data.media.length > 4 ||
+            node.data.media.some((media) =>
+              !media ||
+              typeof media.id !== "string" ||
+              typeof media.name !== "string" ||
+              typeof media.mimeType !== "string" ||
+              (media.kind !== "image" && media.kind !== "video")
+            )
+          ))
+        ) ||
         parsed.graph.edges.some((edge) => !ids.has(edge.source) || !ids.has(edge.target))
       ) {
         throw new Error("One or more concepts or connections are invalid");
