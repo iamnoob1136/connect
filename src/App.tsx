@@ -3,7 +3,7 @@ import {
   Background, Controls, MiniMap, ReactFlow, addEdge, useEdgesState, useNodesState,
   type Connection, type Edge, type Node, type ReactFlowInstance,
 } from "@xyflow/react";
-import { Download, FileJson, Github, GitBranch, LayoutGrid, Plus, Sparkles, Upload, Workflow } from "lucide-react";
+import { Download, Github, GitBranch, LayoutGrid, Plus, Sparkles, Upload, Workflow } from "lucide-react";
 
 type DiagramFile = {
   schemaVersion: "1.0";
