@@ -1,18 +1,28 @@
 # Connect
 
-**Connect** is a command-driven visual knowledge workspace for creating, editing, importing, and exporting flowcharts and knowledge graphs.
+**Connect** is an AI-first visual knowledge workspace. Turn a topic, question, or pasted notes into an editable knowledge graph, then arrange and refine it on the canvas.
 
-## Current status — Stage 1 foundation
+## Current capabilities
 
-- React + TypeScript + Vite
-- Interactive React Flow canvas
-- Flowchart / knowledge graph mode selector
-- Automatic / manual / hybrid layout mode metadata
-- Add nodes and connect them
-- Versioned JSON import/export with basic structural checks
-- Responsive three-panel workspace
+- Topic / notes → structured knowledge graph using the OpenAI Responses API
+- Server-side AI endpoint (`api/generate.ts`); API credentials never belong in browser code
+- Automatic graph layout using ELK.js
+- Editable concept titles, categories, and study notes
+- Add, delete, and connect concepts on the canvas
+- Import and export versioned JSON diagrams
+- Responsive canvas and command studio
 
-AI generation and GitHub automatic synchronization are planned for later stages. The command panel is currently a UI placeholder and does not yet generate diagrams.
+## Deploying on Vercel
+
+1. Import this repository into Vercel with the Vite preset.
+2. In **Project → Settings → Environment Variables**, add:
+   - `OPENAI_API_KEY`: your OpenAI API key (required)
+   - `OPENAI_MODEL`: optional; defaults to `gpt-4o-mini`
+3. Apply the variable to Production (and Preview if needed), then redeploy.
+
+The API key is read only by the serverless function. Never add it to a `VITE_*` variable, frontend code, or a committed file.
+
+OpenAI API usage is billed separately from a ChatGPT subscription. Review API billing and usage limits before enabling generation.
 
 ## Development
 
@@ -23,18 +33,19 @@ npm install
 npm run dev
 ```
 
+The Vite frontend runs locally. The `/api/generate` endpoint is a Vercel serverless function; local API development requires the Vercel CLI and the same environment variable.
+
 Build with `npm run build`.
 
 ## Architecture
 
-- `src/App.tsx`: initial editor experience
-- `src/index.css`: workspace styling
-- `schemas/`: versioned diagram schema (planned)
-- `public/diagrams/`: published diagram collection (planned)
+- `src/App.tsx`: canvas, command studio, graph generation UI, inspector, import/export
+- `src/index.css`: application and graph styling
+- `api/generate.ts`: server-side AI generation and graph validation
 
 ## Security
 
-AI provider credentials and GitHub credentials must only be used server-side. Never put secrets in frontend environment variables or commit them to this repository.
+Provider credentials must only be used server-side. Never put secrets in frontend environment variables or commit them to this repository.
 
 ## License
 
