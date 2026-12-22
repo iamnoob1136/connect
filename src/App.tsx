@@ -9,10 +9,11 @@ import {
   Check, ChevronLeft, ChevronRight, Download, FileJson, Focus,
   Github, LayoutGrid, Moon, Plus, RefreshCw, Search, Settings2,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
-  PanelRightClose, PanelRightOpen, Maximize2, Keyboard,
+  PanelRightClose, PanelRightOpen, Maximize2, Keyboard, ImagePlus, Video, Paperclip,
 } from "lucide-react";
 
-type NodeData = { label: string; details?: string; category?: string };
+type NodeMedia = { id: string; name: string; mimeType: string; size: number; kind: "image" | "video" };
+type NodeData = { label: string; details?: string; category?: string; media?: NodeMedia[] };
 type ConnectNode = Node<NodeData>;
 type DiagramFile = {
   schemaVersion: "1.0";
@@ -22,22 +23,143 @@ type DiagramFile = {
   graph: { nodes: ConnectNode[]; edges: Edge[] };
   layout: { mode: "automatic" | "manual" | "hybrid"; direction: "DOWN" | "RIGHT" };
   viewport?: { x: number; y: number; zoom: number };
+  mediaAssets?: Array<{ id: string; dataUrl: string }>;
 };
 type Theme = "dark" | "light";
 const STORAGE_KEY = "connect.workspace.v1";
 const THEME_KEY = "connect.theme";
 const elk = new ELK();
 
+const MEDIA_DB_NAME = "connect-media";
+const MEDIA_STORE_NAME = "assets";
+
+function openMediaDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("This browser does not support local media storage."));
+      return;
+    }
+    const request = window.indexedDB.open(MEDIA_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(MEDIA_STORE_NAME)) db.createObjectStore(MEDIA_STORE_NAME);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open media storage."));
+  });
+}
+
+async function saveMediaBlob(id: string, blob: Blob): Promise<void> {
+  const db = await openMediaDb();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(MEDIA_STORE_NAME, "readwrite");
+    transaction.objectStore(MEDIA_STORE_NAME).put(blob, id);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("Could not save media."));
+    transaction.onabort = () => reject(transaction.error || new Error("Media save was cancelled."));
+  });
+  db.close();
+}
+
+async function readMediaBlob(id: string): Promise<Blob | undefined> {
+  const db = await openMediaDb();
+  const blob = await new Promise<Blob | undefined>((resolve, reject) => {
+    const request = db.transaction(MEDIA_STORE_NAME, "readonly").objectStore(MEDIA_STORE_NAME).get(id);
+    request.onsuccess = () => resolve(request.result as Blob | undefined);
+    request.onerror = () => reject(request.error || new Error("Could not read media."));
+  });
+  db.close();
+  return blob;
+}
+
+async function deleteMediaBlob(id: string): Promise<void> {
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(MEDIA_STORE_NAME, "readwrite");
+      transaction.objectStore(MEDIA_STORE_NAME).delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error("Could not remove media."));
+    });
+    db.close();
+  } catch {
+    // Removing a concept should still work if local media storage is unavailable.
+  }
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not package media for export."));
+    reader.onerror = () => reject(reader.error || new Error("Could not read media for export."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const match = dataUrl.match(/^data:([^;,]+)?(;base64)?,(.*)$/);
+  if (!match) throw new Error("A media attachment in this JSON file is invalid.");
+  const mimeType = match[1] || "application/octet-stream";
+  const body = match[3] || "";
+  if (match[2]) {
+    const binary = atob(body);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], { type: mimeType });
+  }
+  return new Blob([decodeURIComponent(body)], { type: mimeType });
+}
+
+
 const categoryClass = (category?: string) =>
   (category || "concept").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function KnowledgeNode({ data, selected }: NodeProps<ConnectNode>) {
+  const [previews, setPreviews] = useState<Array<{ id: string; url: string; kind: "image" | "video" }>>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const createdUrls: string[] = [];
+    const load = async () => {
+      const next = await Promise.all((data.media || []).map(async (media) => {
+        try {
+          const blob = await readMediaBlob(media.id);
+          if (!blob) return null;
+          const url = URL.createObjectURL(blob);
+          createdUrls.push(url);
+          return { id: media.id, url, kind: media.kind };
+        } catch {
+          return null;
+        }
+      }));
+      if (cancelled) {
+        createdUrls.forEach((url) => URL.revokeObjectURL(url));
+        return;
+      }
+      setPreviews(next.filter((item): item is { id: string; url: string; kind: "image" | "video" } => item !== null));
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      createdUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [data.media]);
+
   return (
     <div className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "")}>
       <Handle type="target" position={Position.Left} />
       <div className="knowledge-category">{data.category || "CONCEPT"}</div>
       <div className="knowledge-title">{data.label}</div>
       {data.details ? <div className="knowledge-details">{data.details}</div> : null}
+      {previews.length > 0 ? (
+        <div className="node-media-list nodrag nopan nowheel">
+          {previews.slice(0, 2).map((media) => media.kind === "image"
+            ? <img key={media.id} src={media.url} alt="" className="node-media-image" />
+            : <video key={media.id} src={media.url} className="node-media-video" controls preload="metadata" playsInline />
+          )}
+          {previews.length > 2 ? <span className="node-media-more">+{previews.length - 2} more attachments</span> : null}
+        </div>
+      ) : null}
       <Handle type="source" position={Position.Right} />
     </div>
   );
@@ -69,7 +191,7 @@ async function arrangeGraph(nodes: ConnectNode[], edges: Edge[]): Promise<Connec
       "elk.layered.spacing.nodeNodeBetweenLayers": "82",
       "elk.layered.spacing.edgeNodeBetweenLayers": "28",
     },
-    children: nodes.map((node) => ({ id: node.id, width: 250, height: 142 })),
+    children: nodes.map((node) => ({ id: node.id, width: 250, height: node.data.media?.length ? 230 : 142 })),
     edges: edges.map((edge, index) => ({
       id: edge.id || "edge-" + index,
       sources: [edge.source],
@@ -102,6 +224,8 @@ export default function App() {
   const [hydrated, setHydrated] = useState(false);
   const flowRef = useRef<ReactFlowInstance<ConnectNode, Edge> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const commandInputRef = useRef<HTMLInputElement>(null);
 
   const fileData = useMemo<DiagramFile>(() => ({
@@ -200,21 +324,82 @@ export default function App() {
 
   const deleteSelected = () => {
     if (!selectedNode) return;
+    const nodeToDelete = nodes.find((node) => node.id === selectedNode);
+    (nodeToDelete?.data.media || []).forEach((media) => void deleteMediaBlob(media.id));
     setNodes((current) => current.filter((node) => node.id !== selectedNode));
     setEdges((current) => current.filter((edge) => edge.source !== selectedNode && edge.target !== selectedNode));
     setSelectedNode(null);
     setNotice("Concept deleted");
   };
 
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(fileData, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = fileData.id + ".json";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice("JSON exported");
+  const attachMedia = async (file: File | undefined, kind: "image" | "video") => {
+    if (!file) return;
+    if (!selectedNode) {
+      setNotice("Select a concept before attaching media");
+      return;
+    }
+    const allowed = kind === "image" ? file.type.startsWith("image/") : file.type.startsWith("video/");
+    if (!allowed) {
+      setNotice(kind === "image" ? "Choose an image file" : "Choose a video file");
+      return;
+    }
+    const maxBytes = kind === "image" ? 15 * 1024 * 1024 : 80 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setNotice(kind === "image" ? "Images must be 15 MB or smaller" : "Videos must be 80 MB or smaller");
+      return;
+    }
+    const currentNode = nodes.find((node) => node.id === selectedNode);
+    if ((currentNode?.data.media?.length || 0) >= 4) {
+      setNotice("A concept can have up to 4 attachments");
+      return;
+    }
+    const id = "media-" + crypto.randomUUID();
+    try {
+      await saveMediaBlob(id, file);
+      const attachment: NodeMedia = { id, name: file.name, mimeType: file.type, size: file.size, kind };
+      setNodes((current) => current.map((node) => node.id === selectedNode
+        ? { ...node, data: { ...node.data, media: [...(node.data.media || []), attachment] } }
+        : node));
+      setNotice((kind === "image" ? "Photo" : "Video") + " attached to concept");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save this attachment");
+    } finally {
+      if (kind === "image" && photoInputRef.current) photoInputRef.current.value = "";
+      if (kind === "video" && videoInputRef.current) videoInputRef.current.value = "";
+    }
+  };
+
+  const removeMedia = (mediaId: string) => {
+    if (!selectedNode) return;
+    setNodes((current) => current.map((node) => node.id === selectedNode
+      ? { ...node, data: { ...node.data, media: (node.data.media || []).filter((media) => media.id !== mediaId) } }
+      : node));
+    void deleteMediaBlob(mediaId);
+    setNotice("Attachment removed");
+  };
+
+  const exportJson = async () => {
+    setNotice("Preparing diagram and media…");
+    try {
+      const mediaItems = fileData.graph.nodes.flatMap((node) => node.data.media || []);
+      const mediaAssets: Array<{ id: string; dataUrl: string }> = [];
+      for (const media of mediaItems) {
+        const blob = await readMediaBlob(media.id);
+        if (!blob) throw new Error("Missing attachment: " + media.name + ". Reattach it before exporting.");
+        mediaAssets.push({ id: media.id, dataUrl: await blobToDataUrl(blob) });
+      }
+      const payload = { ...fileData, mediaAssets };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fileData.id + ".json";
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice("Diagram and " + mediaAssets.length + " attachments exported");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not export this diagram");
+    }
   };
 
   const importJson = async (file?: File) => {
@@ -234,10 +419,21 @@ export default function App() {
       ) {
         throw new Error("One or more concepts or connections are invalid");
       }
+      if (parsed.mediaAssets !== undefined) {
+        if (!Array.isArray(parsed.mediaAssets) || parsed.mediaAssets.length > 400) {
+          throw new Error("This JSON contains an invalid number of media attachments.");
+        }
+        for (const asset of parsed.mediaAssets) {
+          if (!asset || typeof asset.id !== "string" || typeof asset.dataUrl !== "string") {
+            throw new Error("A media attachment in this JSON file is invalid.");
+          }
+          await saveMediaBlob(asset.id, dataUrlToBlob(asset.dataUrl));
+        }
+      }
       setNodes(parsed.graph.nodes.map((node) => ({
         ...node,
         type: "knowledge",
-        data: { ...node.data, label: String(node.data.label || "Untitled") },
+        data: { ...node.data, label: String(node.data.label || "Untitled"), media: Array.isArray(node.data.media) ? node.data.media : [] },
       })));
       setEdges(parsed.graph.edges);
       setTitle(parsed.title || "Imported diagram");
@@ -467,6 +663,25 @@ export default function App() {
                 <input id="node-category" className="text-field" value={selected.data.category || ""} onChange={(event) => updateSelected("category", event.target.value)} />
                 <label className="field-label" htmlFor="node-details">Study notes</label>
                 <textarea id="node-details" className="command-box node-notes" value={selected.data.details || ""} onChange={(event) => updateSelected("details", event.target.value)} placeholder="Write a useful explanation…" />
+                <div className="media-editor">
+                  <div className="media-editor-heading"><span className="field-label">MEDIA ATTACHMENTS</span><span className="media-limit">{(selected.data.media || []).length}/4</span></div>
+                  {(selected.data.media || []).length > 0 ? (
+                    <div className="media-attachment-list">
+                      {(selected.data.media || []).map((media) => (
+                        <div className="media-attachment-row" key={media.id}>
+                          <span className="media-file-icon">{media.kind === "image" ? <ImagePlus size={14}/> : <Video size={14}/>}</span>
+                          <span className="media-file-name" title={media.name}>{media.name}<small>{media.kind} · {(media.size / (1024 * 1024)).toFixed(1)} MB</small></span>
+                          <button className="media-remove" onClick={() => removeMedia(media.id)} title="Remove attachment" aria-label={"Remove " + media.name}><X size={13}/></button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p className="media-empty">Add a reference photo, clinical image, diagram or short video to this concept.</p>}
+                  <div className="media-add-actions">
+                    <button className="media-add-button" onClick={() => photoInputRef.current?.click()} disabled={(selected.data.media || []).length >= 4}><ImagePlus size={14}/> Add photo</button>
+                    <button className="media-add-button" onClick={() => videoInputRef.current?.click()} disabled={(selected.data.media || []).length >= 4}><Video size={14}/> Add video</button>
+                  </div>
+                  <div className="media-size-note">Photos up to 15 MB · Videos up to 80 MB. Attachments are bundled in JSON exports.</div>
+                </div>
                 <div className="inspector-help">Changes are saved automatically in this browser.</div>
                 <button className="danger-button" onClick={deleteSelected}><Trash2 size={14}/> Delete concept</button>
               </div>
@@ -489,6 +704,8 @@ export default function App() {
       </section>
 
       <input ref={fileInputRef} type="file" accept="application/json,.json" hidden onChange={(event) => void importJson(event.target.files?.[0])}/>
+      <input ref={photoInputRef} type="file" accept="image/*" hidden onChange={(event) => void attachMedia(event.target.files?.[0], "image")}/>
+      <input ref={videoInputRef} type="file" accept="video/*" hidden onChange={(event) => void attachMedia(event.target.files?.[0], "video")}/>
 
       {commandOpen ? (
         <div className="command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
