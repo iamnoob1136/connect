@@ -307,3 +307,18 @@ kbd{padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:va
   .node-quick-actions{gap:3px}
   .node-quick-actions button{width:25px;height:25px}
 }
+
+
+/* Canvas decluttering: restrained relationship lines and quiet labels */
+.declutter-toggle.active{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent)}
+.declutter-toggle:disabled{opacity:.4;cursor:not-allowed}
+.react-flow__edge-path{stroke-linecap:round;transition:stroke .16s ease,stroke-width .16s ease,opacity .16s ease}
+.react-flow__edge-text{font-family:"DM Sans",sans-serif;font-size:8px;paint-order:stroke;stroke:var(--panel);stroke-width:2px;stroke-linejoin:round}
+.react-flow__edge-textbg{rx:4;ry:4}
+.react-flow__edge.selected .react-flow__edge-path{stroke:var(--accent)!important;stroke-width:2.2!important}
+.react-flow__handle{z-index:2}
+.canvas-hint{opacity:.58}
+@media(max-width:900px){
+  .declutter-toggle span{display:none}
+  .declutter-toggle{width:34px;padding:0}
+}
