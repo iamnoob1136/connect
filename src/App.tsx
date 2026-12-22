@@ -9,7 +9,7 @@ import {
   ChevronLeft, ChevronRight, Download, FileJson, Focus,
   Github, GitBranch, LayoutGrid, Moon, Plus, PlusCircle, RefreshCw, Search,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
-  Maximize2, Keyboard, ImagePlus, Video, StickyNote, Copy, Expand, Shrink,
+  Maximize2, Keyboard, ImagePlus, Video, StickyNote, Copy, Expand, Shrink, Eye, EyeOff,
 } from "lucide-react";
 
 type NodeMedia = { id: string; name: string; mimeType: string; size: number; kind: "image" | "video" };
@@ -301,11 +301,19 @@ async function arrangeGraph(nodes: ConnectNode[], edges: Edge[]): Promise<Connec
       "elk.algorithm": "layered",
       "elk.direction": "RIGHT",
       "elk.edgeRouting": "ORTHOGONAL",
-      "elk.spacing.nodeNode": "46",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "82",
-      "elk.layered.spacing.edgeNodeBetweenLayers": "28",
+      "elk.spacing.nodeNode": "88",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "142",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "54",
+      "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
+      "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
+      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
     },
-    children: nodes.map((node) => ({ id: node.id, width: 250, height: node.data.media?.length ? 160 + Math.min(node.data.media.length, 2) * 140 : 142 })),
+    children: nodes.map((node) => {
+      const detailLines = Math.min(5, Math.max(1, Math.ceil((node.data.details || "").length / 52)));
+      const mediaHeight = node.data.media?.length ? 96 : 0;
+      const height = node.data.collapsed ? 84 : 136 + detailLines * 14 + mediaHeight;
+      return { id: node.id, width: 286, height };
+    }),
     edges: edges.map((edge, index) => ({
       id: edge.id || "edge-" + index,
       sources: [edge.source],
@@ -326,6 +334,9 @@ export default function App() {
   const [layoutMode, setLayoutMode] = useState<DiagramFile["layout"]["mode"]>("manual");
   const [notice, setNotice] = useState("Ready when you are");
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [showAllEdgeLabels, setShowAllEdgeLabels] = useState(false);
+  const [focusConnections, setFocusConnections] = useState(false);
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(() => {
     try { return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark"; }
     catch { return "dark"; }
@@ -641,6 +652,9 @@ export default function App() {
     if (action === "theme") setTheme((current) => current === "dark" ? "light" : "dark");
     if (action === "focus") setFocusMode((current) => !current);
     if (action === "navigation") setNavOpen((current) => !current);
+    if (action === "toggle-labels") setShowAllEdgeLabels((current) => !current);
+    if (action === "focus-links") setFocusConnections((current) => !current);
+    if (action === "declutter") { setShowAllEdgeLabels(false); setFocusConnections(true); }
     if (action.startsWith("node:")) {
       const id = action.slice(5);
       setSelectedNode(id);
@@ -695,11 +709,67 @@ export default function App() {
     { id: "focus", label: "Toggle focus mode", hint: "Give the canvas more space", icon: Focus, shortcut: "" },
     { id: "theme", label: "Switch appearance", hint: "Toggle light and dark mode", icon: theme === "dark" ? Sun : Moon, shortcut: "" },
     { id: "navigation", label: "Toggle navigation", hint: "Show or hide the left panel", icon: LayoutGrid, shortcut: "" },
+    { id: "toggle-labels", label: "Toggle relationship labels", hint: "Show or hide labels on every connection", icon: Eye, shortcut: "" },
+    { id: "focus-links", label: "Focus selected connections", hint: "Dim concepts and links unrelated to the selected node", icon: Focus, shortcut: "" },
+    { id: "declutter", label: "Declutter canvas", hint: "Hide extra labels and focus on the selected concept", icon: Shrink, shortcut: "" },
   ];
   const filteredActions = actions.filter((item) => (item.label + " " + item.hint).toLowerCase().includes(normalizedQuery));
   const filteredNodes = normalizedQuery
     ? nodes.filter((node) => (node.data.label + " " + (node.data.category || "") + " " + (node.data.details || "")).toLowerCase().includes(normalizedQuery)).slice(0, 6)
     : [];
+
+  const connectedNodeIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!selectedNode) return ids;
+    ids.add(selectedNode);
+    edges.forEach((edge) => {
+      if (edge.source === selectedNode) ids.add(edge.target);
+      if (edge.target === selectedNode) ids.add(edge.source);
+    });
+    return ids;
+  }, [edges, selectedNode]);
+
+  const displayNodes = useMemo(() => nodes.map((node) => ({
+    ...node,
+    style: {
+      ...node.style,
+      opacity: focusConnections && selectedNode && !connectedNodeIds.has(node.id) ? 0.14 : 1,
+      transition: "opacity 180ms ease",
+    },
+  })), [nodes, focusConnections, selectedNode, connectedNodeIds]);
+
+  const displayEdges = useMemo(() => edges.map((edge) => {
+    const connected = Boolean(selectedNode && (edge.source === selectedNode || edge.target === selectedNode));
+    const hovered = edge.id === hoveredEdgeId;
+    const highlighted = connected || hovered;
+    const showLabel = showAllEdgeLabels || highlighted;
+    return {
+      ...edge,
+      type: edge.type || "smoothstep",
+      label: showLabel ? edge.label : undefined,
+      labelStyle: {
+        ...edge.labelStyle,
+        fill: theme === "dark" ? "#cbd4e5" : "#526078",
+        fontSize: 8,
+        fontWeight: 600,
+      },
+      labelBgStyle: {
+        ...edge.labelBgStyle,
+        fill: theme === "dark" ? "#202838" : "#f5f6fa",
+        fillOpacity: 0.96,
+        stroke: theme === "dark" ? "#3b465a" : "#d7ddeb",
+        strokeWidth: 0.7,
+      },
+      labelBgPadding: [4, 3] as [number, number],
+      labelBgBorderRadius: 4,
+      style: {
+        ...edge.style,
+        stroke: theme === "dark" ? (highlighted ? "#91a6f8" : "#77839b") : (highlighted ? "#6279d8" : "#8c98ad"),
+        strokeWidth: highlighted ? 1.9 : 1.1,
+        opacity: focusConnections && selectedNode && !connected ? 0.035 : highlighted ? 0.95 : 0.34,
+      },
+    };
+  }), [edges, selectedNode, hoveredEdgeId, showAllEdgeLabels, focusConnections, theme]);
 
   return (
     <main className="app-shell" data-theme={theme}>
@@ -779,6 +849,12 @@ export default function App() {
             <div className="canvas-actions">
               <button className="toolbar-button" onClick={openCommand}><Search size={15}/><span>Find</span></button>
               <button className="toolbar-button" onClick={() => void autoArrange()}><RefreshCw size={15}/><span>Arrange</span></button>
+              <button className={"toolbar-button declutter-toggle" + (showAllEdgeLabels ? " active" : "")} onClick={() => setShowAllEdgeLabels((value) => !value)} aria-pressed={showAllEdgeLabels} title={showAllEdgeLabels ? "Hide all relationship labels" : "Show all relationship labels"}>
+                {showAllEdgeLabels ? <EyeOff size={14}/> : <Eye size={14}/>}<span>Labels</span>
+              </button>
+              <button className={"toolbar-button declutter-toggle" + (focusConnections ? " active" : "")} onClick={() => setFocusConnections((value) => !value)} aria-pressed={focusConnections} disabled={!selectedNode} title={selectedNode ? "Focus the selected concept and its direct connections" : "Select a concept to focus its connections"}>
+                <Focus size={14}/><span>Focus links</span>
+              </button>
               <button className="primary-button" onClick={addNode}><Plus size={16}/><span>Add concept</span></button>
               <button className="icon-button canvas-more" onClick={() => setFocusMode((value) => !value)} title="Toggle focus mode"><Maximize2 size={15}/></button>
             </div>
@@ -788,23 +864,25 @@ export default function App() {
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
             onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file && (file.name.endsWith(".json") || file.type === "application/json")) void importJson(file); }}
           >
-            <div className="canvas-hint"><span className="hint-dot"/> Drop a Connect JSON anywhere on the canvas to import</div>
+            {nodes.length <= 4 ? <div className="canvas-hint"><span className="hint-dot"/> Drop a Connect JSON anywhere on the canvas to import</div> : null}
             <ReactFlow<ConnectNode, Edge>
-              nodes={nodes}
-              edges={edges}
+              nodes={displayNodes}
+              edges={displayEdges}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
               onInit={(instance) => { flowRef.current = instance; }}
               onNodeClick={(_, node) => { setSelectedNode(node.id); }}
-              onPaneClick={() => setSelectedNode(null)}
+              onEdgeMouseEnter={(_, edge) => setHoveredEdgeId(edge.id)}
+              onEdgeMouseLeave={() => setHoveredEdgeId(null)}
+              onPaneClick={() => { setSelectedNode(null); setFocusConnections(false); setHoveredEdgeId(null); }}
               fitView
-              fitViewOptions={{ padding: 0.2 }}
+              fitViewOptions={{ padding: 0.24 }}
+              defaultEdgeOptions={{ type: "smoothstep" }}
               proOptions={{ hideAttribution: true }}
             >
               <Background color={theme === "dark" ? "#333b4b" : "#cbd1df"} gap={24} size={1} />
-              <MiniMap pannable zoomable nodeColor={(node) => node.id === "root" ? "#788ff0" : "#68a99b"} />
               <Controls />
             </ReactFlow>
             {nodes.length === 0 ? (
