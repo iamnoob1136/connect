@@ -6,8 +6,8 @@ import {
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import {
-  Check, ChevronLeft, ChevronRight, Command, Download, FileJson, Focus,
-  Github, LayoutGrid, Moon, MoreHorizontal, Plus, RefreshCw, Search, Settings2,
+  Check, ChevronLeft, ChevronRight, Download, FileJson, Focus,
+  Github, LayoutGrid, Moon, Plus, RefreshCw, Search, Settings2,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
   PanelRightClose, PanelRightOpen, Maximize2, Keyboard,
 } from "lucide-react";
@@ -286,6 +286,11 @@ export default function App() {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         openCommand();
+        return;
+      }
+      if (commandOpen && event.key === "Enter") {
+        if (filteredActions[0]) runCommand(filteredActions[0].id);
+        else if (filteredNodes[0]) runCommand("node:" + filteredNodes[0].id);
         return;
       }
       if (event.key === "Escape") {
