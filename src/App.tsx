@@ -1094,7 +1094,6 @@ export default function App() {
     );
     const first = ordered[0];
     const last = ordered[ordered.length - 1];
-    const firstSize = getNodeDimensions(first);
     const lastSize = getNodeDimensions(last);
     const start = horizontal ? first.position.x : first.position.y;
     const end = horizontal
@@ -1574,7 +1573,7 @@ export default function App() {
               setSelectedNode(id);
               setContextMenu(null);
               setNotice("Concept added");
-              window.setTimeout(() => flowRef.current?.fitView({ nodes: [{ id, position, data: { label: "New concept" } } as ConnectNode], padding: 0.65, duration: 180 }), 40);
+              window.setTimeout(() => flowRef.current?.fitView({ padding: 0.45, duration: 180 }), 40);
             }}><Plus size={14}/> Add concept here</button>
           ) : (
             <>
