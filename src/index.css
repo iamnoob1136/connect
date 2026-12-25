@@ -494,3 +494,56 @@ kbd{padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:va
   .canvas-wrap{margin:0 7px 8px;border-radius:10px}
   .knowledge-node{width:260px}
 }
+
+/* Phase 5 — accessibility and responsive release polish */
+.skip-to-canvas{
+  position:fixed;z-index:1000;top:8px;left:8px;
+  padding:10px 14px;border-radius:8px;
+  background:var(--accent);color:#fff;font-size:12px;font-weight:700;
+  transform:translateY(-160%);transition:transform .16s ease;
+}
+.skip-to-canvas:focus{transform:translateY(0);outline:3px solid var(--text-strong);outline-offset:3px}
+.visually-hidden{
+  position:absolute!important;width:1px!important;height:1px!important;
+  padding:0!important;margin:-1px!important;overflow:hidden!important;
+  clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;
+}
+.app-shell :where(button,a,input,select,textarea,[tabindex]):focus-visible{
+  outline:2px solid var(--accent-strong);
+  outline-offset:3px;
+}
+.app-shell :where(button,a):focus:not(:focus-visible){outline:none}
+.save-state[role="status"]{min-width:0}
+@media(max-width:760px){
+  .topbar{gap:8px}
+  .topbar-center{min-width:0;overflow:hidden}
+  .topbar-document{max-width:30vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .save-state{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .command-trigger span{display:none}
+  .command-trigger{width:36px;justify-content:center;padding:0}
+  .command-trigger kbd{display:none}
+  .canvas-toolbar{align-items:flex-start;flex-direction:column;height:auto;min-height:0;flex-basis:auto}
+  .canvas-actions{width:100%;flex-wrap:wrap}
+  .canvas-actions .toolbar-button{flex:0 0 auto}
+  .canvas-actions .primary-button{margin-left:auto}
+  .footer-tip{display:none}
+}
+@media(max-width:480px){
+  .brand>div:last-child span{display:none}
+  .brand strong{font-size:16px}
+  .panel-toggle{display:none}
+  .canvas-toolbar h1{font-size:15px}
+  .canvas-actions{gap:4px}
+  .canvas-actions .toolbar-button{padding:0 7px;font-size:9px}
+  .canvas-actions .primary-button{padding:0 9px}
+  .canvas-footer{padding:0 12px}
+  .footer-zoom{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    scroll-behavior:auto!important;
+    animation-duration:.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+}
