@@ -10,6 +10,7 @@ import {
   Github, GitBranch, LayoutGrid, Moon, Plus, PlusCircle, RefreshCw, Search,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
   Maximize2, Keyboard, ImagePlus, Video, StickyNote, Copy, Expand, Shrink, Eye, EyeOff,
+  Check, Redo2, Undo2,
 } from "lucide-react";
 
 type NodeMedia = { id: string; name: string; mimeType: string; size: number; kind: "image" | "video" };
@@ -24,6 +25,13 @@ type DiagramFile = {
   layout: { mode: "automatic" | "manual" | "hybrid"; direction: "DOWN" | "RIGHT" };
   viewport?: { x: number; y: number; zoom: number };
   mediaAssets?: Array<{ id: string; dataUrl: string }>;
+};
+type HistorySnapshot = {
+  nodes: ConnectNode[];
+  edges: Edge[];
+  title: string;
+  diagramType: DiagramFile["diagramType"];
+  layoutMode: DiagramFile["layout"]["mode"];
 };
 type Theme = "dark" | "light";
 const STORAGE_KEY = "connect.workspace.v1";
@@ -357,6 +365,9 @@ export default function App() {
   const [layoutMode, setLayoutMode] = useState<DiagramFile["layout"]["mode"]>("manual");
   const [notice, setNotice] = useState("Ready when you are");
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [edgeLabelDraft, setEdgeLabelDraft] = useState("");
+  const [historyState, setHistoryState] = useState({ index: -1, length: 0 });
   const [showAllEdgeLabels, setShowAllEdgeLabels] = useState(false);
   const [focusConnections, setFocusConnections] = useState(false);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
@@ -370,6 +381,11 @@ export default function App() {
   const [commandQuery, setCommandQuery] = useState("");
   const [hydrated, setHydrated] = useState(false);
   const flowRef = useRef<ReactFlowInstance<ConnectNode, Edge> | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<HistorySnapshot[]>([]);
+  const historyIndexRef = useRef(-1);
+  const historyApplyingRef = useRef(false);
+  const historyTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -395,6 +411,95 @@ export default function App() {
     layout: { mode: layoutMode, direction: "RIGHT" },
     viewport: flowRef.current?.getViewport() ?? { x: 0, y: 0, zoom: 1 },
   }), [title, diagramType, layoutMode, nodes, edges]);
+
+  const historySnapshot = useMemo<HistorySnapshot>(() => ({
+    nodes,
+    edges,
+    title,
+    diagramType,
+    layoutMode,
+  }), [nodes, edges, title, diagramType, layoutMode]);
+
+  const commitHistorySnapshot = useCallback((snapshot: HistorySnapshot) => {
+    const current = historyRef.current[historyIndexRef.current];
+    if (current && JSON.stringify(current) === JSON.stringify(snapshot)) return;
+    const next = historyRef.current.slice(0, historyIndexRef.current + 1);
+    next.push(snapshot);
+    if (next.length > 80) next.shift();
+    historyRef.current = next;
+    historyIndexRef.current = next.length - 1;
+    setHistoryState({ index: historyIndexRef.current, length: next.length });
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (historyApplyingRef.current) {
+      historyApplyingRef.current = false;
+      return;
+    }
+    if (historyTimerRef.current !== null) window.clearTimeout(historyTimerRef.current);
+    historyTimerRef.current = window.setTimeout(() => {
+      commitHistorySnapshot(historySnapshot);
+      historyTimerRef.current = null;
+    }, 420);
+    return () => {
+      if (historyTimerRef.current !== null) {
+        window.clearTimeout(historyTimerRef.current);
+        historyTimerRef.current = null;
+      }
+    };
+  }, [historySnapshot, hydrated, commitHistorySnapshot]);
+
+  const restoreHistorySnapshot = useCallback((snapshot: HistorySnapshot, message: string) => {
+    historyApplyingRef.current = true;
+    setNodes(snapshot.nodes);
+    setEdges(snapshot.edges);
+    setTitle(snapshot.title);
+    setDiagramType(snapshot.diagramType);
+    setLayoutMode(snapshot.layoutMode);
+    setSelectedNode(null);
+    setSelectedEdgeId(null);
+    setNotice(message);
+  }, [setNodes, setEdges]);
+
+  const undo = useCallback(() => {
+    if (historyTimerRef.current !== null) {
+      window.clearTimeout(historyTimerRef.current);
+      historyTimerRef.current = null;
+    }
+    commitHistorySnapshot(historySnapshot);
+    const nextIndex = historyIndexRef.current - 1;
+    if (nextIndex < 0) return;
+    historyIndexRef.current = nextIndex;
+    setHistoryState({ index: nextIndex, length: historyRef.current.length });
+    restoreHistorySnapshot(historyRef.current[nextIndex], "Undo complete");
+  }, [commitHistorySnapshot, historySnapshot, restoreHistorySnapshot]);
+
+  const redo = useCallback(() => {
+    if (historyTimerRef.current !== null) {
+      window.clearTimeout(historyTimerRef.current);
+      historyTimerRef.current = null;
+    }
+    const nextIndex = historyIndexRef.current + 1;
+    if (nextIndex >= historyRef.current.length) return;
+    historyIndexRef.current = nextIndex;
+    setHistoryState({ index: nextIndex, length: historyRef.current.length });
+    restoreHistorySnapshot(historyRef.current[nextIndex], "Redo complete");
+  }, [restoreHistorySnapshot]);
+
+  const canUndo = historyState.index > 0;
+  const canRedo = historyState.index >= 0 && historyState.index < historyState.length - 1;
+
+  const getCanvasCenterPosition = () => {
+    const bounds = canvasRef.current?.getBoundingClientRect();
+    if (bounds && flowRef.current) {
+      return flowRef.current.screenToFlowPosition({
+        x: bounds.left + bounds.width / 2,
+        y: bounds.top + bounds.height / 2,
+      });
+    }
+    return { x: 300, y: 250 };
+  };
 
   useEffect(() => {
     const restoreCandidate = (raw: string | null): DiagramFile | null => {
@@ -459,10 +564,7 @@ export default function App() {
 
   const addNode = () => {
     const id = "node-" + crypto.randomUUID().slice(0, 8);
-    const position = flowRef.current?.screenToFlowPosition({
-      x: window.innerWidth / 2,
-      y: window.innerHeight / 2,
-    }) ?? { x: 300, y: 250 };
+    const position = getCanvasCenterPosition();
     setNodes((current) => [...current, {
       id,
       type: "knowledge",
@@ -478,7 +580,7 @@ export default function App() {
     const id = "note-" + crypto.randomUUID().slice(0, 8);
     const position = anchor
       ? { x: anchor.position.x + 330, y: anchor.position.y + 150 }
-      : flowRef.current?.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }) ?? { x: 300, y: 250 };
+      : getCanvasCenterPosition();
     setNodes((current) => [...current, { id, type: "knowledge", position, data: { label: "Quick note", details: "Write your note here…", category: "Quick note" } }]);
     if (anchor) setEdges((current) => [...current, {
       id: "edge-" + crypto.randomUUID().slice(0, 8), source: anchor.id, target: id,
@@ -494,7 +596,7 @@ export default function App() {
     const flowId = crypto.randomUUID().slice(0, 8);
     const origin = anchor
       ? { x: anchor.position.x + 350, y: anchor.position.y - 60 }
-      : flowRef.current?.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 }) ?? { x: 300, y: 250 };
+      : getCanvasCenterPosition();
     const steps: ConnectNode[] = [
       { id: "flow-start-" + flowId, type: "knowledge", position: origin, data: { label: "Start", details: "Define the starting point.", category: "Flow · Start" } },
       { id: "flow-action-" + flowId, type: "knowledge", position: { x: origin.x + 330, y: origin.y + 160 }, data: { label: "Process", details: "Describe the action or decision.", category: "Flow · Process" } },
@@ -536,6 +638,21 @@ export default function App() {
     setEdges((current) => current.filter((edge) => edge.source !== selectedNode && edge.target !== selectedNode));
     setSelectedNode(null);
     setNotice("Concept deleted");
+  };
+
+  const saveEdgeLabel = () => {
+    if (!selectedEdgeId) return;
+    setEdges((current) => current.map((edge) =>
+      edge.id === selectedEdgeId ? { ...edge, label: edgeLabelDraft.trim() || undefined } : edge
+    ));
+    setNotice("Relationship updated");
+  };
+
+  const deleteSelectedEdge = () => {
+    if (!selectedEdgeId) return;
+    setEdges((current) => current.filter((edge) => edge.id !== selectedEdgeId));
+    setSelectedEdgeId(null);
+    setNotice("Connection deleted");
   };
 
   const attachMedia = async (file: File | undefined, kind: "image" | "video") => {
@@ -703,6 +820,17 @@ export default function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (!typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (!typing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        redo();
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         openCommand();
@@ -728,7 +856,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [commandOpen, filteredActions, filteredNodes, selectedNode, redo, undo]);
 
   const normalizedQuery = commandQuery.trim().toLowerCase();
   const actions = [
@@ -808,7 +936,8 @@ export default function App() {
     const connected = Boolean(selectedNode && (edge.source === selectedNode || edge.target === selectedNode));
     const hovered = edge.id === hoveredEdgeId;
     const highlighted = connected || hovered;
-    const showLabel = showAllEdgeLabels || highlighted;
+    const edgeSelected = edge.id === selectedEdgeId;
+    const showLabel = showAllEdgeLabels || highlighted || edgeSelected;
     return {
       ...edge,
       type: edge.type || "smoothstep",
@@ -830,12 +959,12 @@ export default function App() {
       labelBgBorderRadius: 4,
       style: {
         ...edge.style,
-        stroke: theme === "dark" ? (highlighted ? "#91a6f8" : "#77839b") : (highlighted ? "#6279d8" : "#8c98ad"),
-        strokeWidth: highlighted ? 1.9 : 1.1,
-        opacity: focusConnections && selectedNode && !connected ? 0.035 : highlighted ? 0.95 : 0.34,
+        stroke: theme === "dark" ? (edgeSelected || highlighted ? "#91a6f8" : "#77839b") : (edgeSelected || highlighted ? "#6279d8" : "#8c98ad"),
+        strokeWidth: edgeSelected ? 2.5 : highlighted ? 1.9 : 1.1,
+        opacity: focusConnections && selectedNode && !connected ? 0.035 : edgeSelected || highlighted ? 0.95 : 0.34,
       },
     };
-  }), [edges, hiddenBranchIds, selectedNode, hoveredEdgeId, showAllEdgeLabels, focusConnections, theme]);
+  }), [edges, hiddenBranchIds, selectedNode, selectedEdgeId, hoveredEdgeId, showAllEdgeLabels, focusConnections, theme]);
 
   return (
     <main className="app-shell" data-theme={theme}>
@@ -856,6 +985,12 @@ export default function App() {
           <span className="save-state" role="status" aria-live="polite"><i />{notice}</span>
         </div>
         <div className="top-actions">
+          <button className="icon-button history-button" onClick={undo} disabled={!canUndo} title="Undo (Ctrl/Cmd + Z)" aria-label="Undo">
+            <Undo2 size={16}/>
+          </button>
+          <button className="icon-button history-button" onClick={redo} disabled={!canRedo} title="Redo (Ctrl/Cmd + Shift + Z)" aria-label="Redo">
+            <Redo2 size={16}/>
+          </button>
           <button className="command-trigger" onClick={openCommand}><Search size={14} /><span>Quick actions</span><kbd>⌘ K</kbd></button>
           <button className="icon-button" onClick={() => setTheme((value) => value === "dark" ? "light" : "dark")} title="Switch appearance" aria-label="Switch appearance">
             {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
@@ -916,6 +1051,7 @@ export default function App() {
             <div className="canvas-actions">
               <button className="toolbar-button" onClick={openCommand}><Search size={15}/><span>Find</span></button>
               <button className="toolbar-button" onClick={() => void autoArrange()}><RefreshCw size={15}/><span>Arrange</span></button>
+              <button className="toolbar-button" onClick={() => flowRef.current?.fitView({ padding: 0.2, duration: 350 })} title="Fit all visible concepts in view"><Maximize2 size={14}/><span>Fit view</span></button>
               <button className={"toolbar-button declutter-toggle" + (showAllEdgeLabels ? " active" : "")} onClick={() => setShowAllEdgeLabels((value) => !value)} aria-pressed={showAllEdgeLabels} title={showAllEdgeLabels ? "Hide all relationship labels" : "Show all relationship labels"}>
                 {showAllEdgeLabels ? <EyeOff size={14}/> : <Eye size={14}/>}<span>Labels</span>
               </button>
@@ -928,6 +1064,7 @@ export default function App() {
           </div>
           <div
             id="connect-canvas"
+            ref={canvasRef}
             className="canvas-wrap"
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
             onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file && (file.name.endsWith(".json") || file.type === "application/json")) void importJson(file); }}
@@ -942,12 +1079,17 @@ export default function App() {
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
               onInit={(instance) => { flowRef.current = instance; }}
-              onNodeClick={(_, node) => { setSelectedNode(node.id); }}
+              onNodeClick={(_, node) => { setSelectedNode(node.id); setSelectedEdgeId(null); }}
+              onEdgeClick={(_, edge) => {
+                setSelectedEdgeId(edge.id);
+                setEdgeLabelDraft(typeof edge.label === "string" ? edge.label : "");
+                setSelectedNode(null);
+              }}
               selectionOnDrag
               multiSelectionKeyCode="Shift"
               onEdgeMouseEnter={(_, edge) => setHoveredEdgeId(edge.id)}
               onEdgeMouseLeave={() => setHoveredEdgeId(null)}
-              onPaneClick={() => { setSelectedNode(null); setFocusConnections(false); setHoveredEdgeId(null); }}
+              onPaneClick={() => { setSelectedNode(null); setSelectedEdgeId(null); setFocusConnections(false); setHoveredEdgeId(null); }}
               fitView
               fitViewOptions={{ padding: 0.24 }}
               defaultEdgeOptions={{ type: "smoothstep" }}
@@ -956,6 +1098,25 @@ export default function App() {
               <Background color={theme === "dark" ? "#333b4b" : "#cbd1df"} gap={24} size={1} />
               <Controls />
             </ReactFlow>
+            {selectedEdgeId ? (
+              <div className="edge-editor" role="group" aria-label="Edit selected relationship" onPointerDown={(event) => event.stopPropagation()}>
+                <label htmlFor="edge-label-input">RELATIONSHIP</label>
+                <input
+                  id="edge-label-input"
+                  value={edgeLabelDraft}
+                  onChange={(event) => setEdgeLabelDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") { event.preventDefault(); saveEdgeLabel(); }
+                    if (event.key === "Escape") setSelectedEdgeId(null);
+                  }}
+                  placeholder="e.g. causes, includes, inhibits"
+                  aria-label="Relationship label"
+                />
+                <button className="edge-editor-save" onClick={saveEdgeLabel} title="Save relationship" aria-label="Save relationship"><Check size={14}/></button>
+                <button className="edge-editor-delete" onClick={deleteSelectedEdge} title="Delete connection" aria-label="Delete connection"><Trash2 size={14}/></button>
+                <button className="edge-editor-close" onClick={() => setSelectedEdgeId(null)} title="Close relationship editor" aria-label="Close relationship editor"><X size={14}/></button>
+              </div>
+            ) : null}
             {nodes.length === 0 ? (
               <div className="empty-canvas">
                 <div className="empty-canvas-icon"><Workflow size={26}/></div>
