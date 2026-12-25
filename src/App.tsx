@@ -424,6 +424,7 @@ export default function App() {
   const flowRef = useRef<ReactFlowInstance<ConnectNode, Edge> | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HistorySnapshot[]>([]);
+  const latestHistorySnapshotRef = useRef<HistorySnapshot | null>(null);
   const historyIndexRef = useRef(-1);
   const historyApplyingRef = useRef(false);
   const historyTimerRef = useRef<number | null>(null);
@@ -462,6 +463,7 @@ export default function App() {
     diagramType,
     layoutMode,
   }), [nodes, edges, title, diagramType, layoutMode]);
+  latestHistorySnapshotRef.current = historySnapshot;
 
   const commitHistorySnapshot = useCallback((snapshot: HistorySnapshot) => {
     const current = historyRef.current[historyIndexRef.current];
@@ -474,7 +476,11 @@ export default function App() {
     setHistoryState({ index: historyIndexRef.current, length: next.length });
     if (mediaCleanupTimerRef.current !== null) window.clearTimeout(mediaCleanupTimerRef.current);
     mediaCleanupTimerRef.current = window.setTimeout(() => {
-      const retainedMediaIds = new Set(historyRef.current.flatMap((item) =>
+      const retainedSnapshots = [
+        ...historyRef.current,
+        ...(latestHistorySnapshotRef.current ? [latestHistorySnapshotRef.current] : []),
+      ];
+      const retainedMediaIds = new Set(retainedSnapshots.flatMap((item) =>
         item.nodes.flatMap((node) => node.data.media || []).map((media) => media.id)
       ));
       void pruneUnreferencedMedia(retainedMediaIds);
