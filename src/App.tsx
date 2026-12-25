@@ -1534,7 +1534,7 @@ export default function App() {
           </div>
           <div className="canvas-footer">
             <div className="footer-counts"><span><b>{displayNodes.length}</b> visible / {nodes.length} concepts</span><span><b>{displayEdges.length}</b> visible / {edges.length} connections</span></div>
-            <span className="footer-tip"><Keyboard size={12}/> Press <kbd>N</kbd> to add · <kbd>⌘ K</kbd> for quick actions</span>
+            <span className="footer-tip"><Keyboard size={12}/> <kbd>Space</kbd> pan · <kbd>Shift</kbd> drag select · <kbd>Ctrl/Cmd +</kbd>/<kbd>−</kbd> zoom</span>
             <span className="footer-zoom">Canvas · {layoutMode}</span>
           </div>
         </section>
