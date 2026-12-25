@@ -839,6 +839,7 @@ export default function App() {
 
   return (
     <main className="app-shell" data-theme={theme}>
+      <a className="skip-to-canvas" href="#connect-canvas">Skip to canvas</a>
       <header className="topbar">
         <div className="brand-group">
           <button className="icon-button panel-toggle" onClick={() => setNavOpen((value) => !value)} title={navOpen ? "Collapse navigation" : "Show navigation"} aria-label="Toggle navigation">
@@ -852,7 +853,7 @@ export default function App() {
         <div className="topbar-center">
           <span className="topbar-divider" />
           <span className="topbar-document">{title}</span>
-          <span className="save-state"><i />{notice}</span>
+          <span className="save-state" role="status" aria-live="polite"><i />{notice}</span>
         </div>
         <div className="top-actions">
           <button className="command-trigger" onClick={openCommand}><Search size={14} /><span>Quick actions</span><kbd>⌘ K</kbd></button>
@@ -865,7 +866,7 @@ export default function App() {
       </header>
 
       <section className={"workspace" + (!navOpen ? " nav-collapsed" : "") + (focusMode ? " focus-mode" : "")}>
-        <aside className={"sidebar left-sidebar" + (!navOpen ? " collapsed" : "")}>
+        <aside className={"sidebar left-sidebar" + (!navOpen ? " collapsed" : "")} aria-label="Workspace navigation">
           {navOpen ? (
             <>
               <div className="sidebar-topline"><span className="section-label">WORKSPACE</span><button className="subtle-icon" onClick={() => setNavOpen(false)} title="Collapse sidebar"><ChevronLeft size={15}/></button></div>
@@ -906,8 +907,8 @@ export default function App() {
           )}
         </aside>
 
-        <section className="canvas-column">
-          <div className="canvas-toolbar">
+        <section className="canvas-column" aria-label="Diagram workspace">
+          <div className="canvas-toolbar" role="toolbar" aria-label="Canvas actions">
             <div className="canvas-heading">
               <div className="breadcrumb"><span>Workspace</span><ChevronRight size={12}/><strong>{diagramType === "knowledge-graph" ? "Knowledge graph" : "Flowchart"}</strong></div>
               <h1>{title}</h1>
@@ -926,12 +927,14 @@ export default function App() {
             </div>
           </div>
           <div
+            id="connect-canvas"
             className="canvas-wrap"
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
             onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file && (file.name.endsWith(".json") || file.type === "application/json")) void importJson(file); }}
           >
             {nodes.length <= 4 ? <div className="canvas-hint"><span className="hint-dot"/> Drop a Connect JSON anywhere on the canvas to import</div> : null}
             <ReactFlow<ConnectNode, Edge>
+              aria-label="Knowledge graph canvas"
               nodes={displayNodes}
               edges={displayEdges}
               nodeTypes={nodeTypes}
@@ -976,8 +979,8 @@ export default function App() {
 
       {commandOpen ? (
         <div className="command-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
-          <div className="command-modal" role="dialog" aria-modal="true" aria-label="Quick actions">
-            <div className="command-search-row"><Search size={18}/><input ref={commandInputRef} value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Search actions or concepts…" /><kbd>ESC</kbd><button className="subtle-icon" onClick={() => setCommandOpen(false)} aria-label="Close"><X size={15}/></button></div>
+          <div className="command-modal" role="dialog" aria-modal="true" aria-labelledby="quick-actions-title">
+            <div className="command-search-row"><Search size={18}/><label className="visually-hidden" id="quick-actions-title" htmlFor="quick-actions-search">Quick actions and concept search</label><input id="quick-actions-search" ref={commandInputRef} value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Search actions or concepts…" /><kbd>ESC</kbd><button className="subtle-icon" onClick={() => setCommandOpen(false)} aria-label="Close"><X size={15}/></button></div>
             <div className="command-results">
               {filteredActions.length > 0 ? <div className="command-group-label">ACTIONS</div> : null}
               {filteredActions.map((item) => {
