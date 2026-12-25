@@ -615,3 +615,273 @@ kbd{padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:va
   .edge-editor label{display:none}
   .edge-editor input{font-size:11px}
 }
+
+
+/* Figma-inspired interaction layer — canvas, inspector and outline */
+.workspace.has-inspector{
+  grid-template-columns:232px minmax(0,1fr) 292px;
+}
+.workspace.nav-collapsed.has-inspector{
+  grid-template-columns:62px minmax(0,1fr) 292px;
+}
+.properties-sidebar{
+  display:flex;
+  flex-direction:column;
+  gap:15px;
+  background:var(--panel);
+  overflow:auto;
+}
+.properties-sidebar .inspector-header{
+  align-items:flex-start;
+  gap:12px;
+  padding-bottom:14px;
+  border-bottom:1px solid var(--line);
+}
+.properties-sidebar .inspector-header h2{
+  margin:5px 0 0;
+  color:var(--text-strong);
+  font-family:"Manrope",sans-serif;
+  font-size:15px;
+}
+.properties-sidebar .selected-chip{
+  margin:0;
+}
+.properties-sidebar .field-label{
+  margin:2px 0 -7px;
+  font-size:9px;
+  letter-spacing:.75px;
+}
+.inspector-notes{
+  min-height:132px;
+  resize:vertical;
+  line-height:1.55;
+}
+.inspector-group{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding-top:5px;
+}
+.inspector-group>.field-label{
+  margin:0;
+  color:var(--subtle);
+  font-size:9px;
+  font-weight:800;
+  letter-spacing:1px;
+}
+.position-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:9px;
+}
+.position-grid label{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  color:var(--muted);
+  font-size:9px;
+  font-weight:700;
+}
+.position-grid .text-field{
+  min-height:34px;
+  padding:7px 9px;
+  font-variant-numeric:tabular-nums;
+}
+.inspector-button-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px;
+}
+.inspector-button-grid button,.inspector-secondary{
+  min-height:34px;
+  padding:7px 8px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--panel-raised);
+  color:var(--text);
+  font-size:9px;
+  font-weight:650;
+  cursor:pointer;
+  transition:background .14s ease,border-color .14s ease,color .14s ease;
+}
+.inspector-button-grid button:hover,.inspector-secondary:hover{
+  border-color:var(--accent-border);
+  background:var(--accent-soft);
+  color:var(--accent-strong);
+}
+.inspector-button-grid button:disabled{
+  opacity:.35;
+  cursor:not-allowed;
+}
+.inspector-secondary{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  width:100%;
+}
+.outline-section{
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+}
+.outline-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:10px;
+}
+.outline-count{
+  min-width:22px;
+  padding:3px 6px;
+  border-radius:6px;
+  background:var(--panel-deep);
+  color:var(--muted);
+  font-size:9px;
+  text-align:center;
+  font-variant-numeric:tabular-nums;
+}
+.outline-search{
+  min-height:34px;
+  padding:8px 9px;
+  font-size:10px;
+}
+.outline-list{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  max-height:min(36vh,390px);
+  margin-top:8px;
+  overflow:auto;
+  scrollbar-width:thin;
+}
+.outline-item{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:100%;
+  min-width:0;
+  padding:7px 8px;
+  border:1px solid transparent;
+  border-radius:7px;
+  background:transparent;
+  color:var(--muted);
+  text-align:left;
+  cursor:pointer;
+}
+.outline-item:hover{
+  border-color:var(--line);
+  background:var(--panel-raised);
+  color:var(--text-strong);
+}
+.outline-item.active{
+  border-color:var(--accent-border);
+  background:var(--accent-soft);
+  color:var(--accent-strong);
+}
+.outline-item-dot{
+  width:7px;
+  height:7px;
+  flex:0 0 7px;
+  border:1.5px solid var(--accent);
+  border-radius:3px;
+  background:var(--accent-soft);
+}
+.outline-item-copy{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  gap:2px;
+}
+.outline-item-copy strong,.outline-item-copy small{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.outline-item-copy strong{
+  color:inherit;
+  font-size:9px;
+  font-weight:700;
+}
+.outline-item-copy small{
+  color:var(--subtle);
+  font-size:8px;
+}
+.outline-empty{
+  padding:10px 6px;
+  color:var(--subtle);
+  font-size:9px;
+  line-height:1.5;
+}
+.graph-context-menu{
+  position:fixed;
+  z-index:100;
+  display:flex;
+  flex-direction:column;
+  width:226px;
+  padding:6px;
+  border:1px solid var(--line);
+  border-radius:11px;
+  background:var(--panel);
+  box-shadow:0 16px 48px rgba(0,0,0,.24);
+  animation:modal-in .12s ease;
+}
+.graph-context-menu button{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  width:100%;
+  min-height:34px;
+  padding:7px 9px;
+  border:1px solid transparent;
+  border-radius:7px;
+  background:transparent;
+  color:var(--text);
+  text-align:left;
+  font-size:10px;
+  cursor:pointer;
+}
+.graph-context-menu button:hover{
+  border-color:var(--accent-border);
+  background:var(--accent-soft);
+  color:var(--accent-strong);
+}
+.graph-context-menu .context-menu-heading{
+  padding:7px 9px 5px;
+  color:var(--subtle);
+  font-size:8px;
+  font-weight:800;
+  letter-spacing:1px;
+}
+.graph-context-menu .context-danger{color:var(--danger)}
+.graph-context-menu .context-danger:hover{
+  border-color:rgba(196,91,103,.22);
+  background:rgba(196,91,103,.09);
+  color:var(--danger);
+}
+.canvas-wrap.space-panning .react-flow__pane{cursor:grab}
+.canvas-wrap.space-panning .react-flow__pane:active{cursor:grabbing}
+.knowledge-node.editing{cursor:text}
+.knowledge-node .knowledge-title[title="Double-click to edit"],
+.knowledge-node .knowledge-details[title="Double-click to edit"]{cursor:text}
+@media(max-width:1120px){
+  .workspace.has-inspector{grid-template-columns:215px minmax(0,1fr) 270px}
+  .workspace.nav-collapsed.has-inspector{grid-template-columns:62px minmax(0,1fr) 270px}
+}
+@media(max-width:900px){
+  .workspace.has-inspector,.workspace.nav-collapsed.has-inspector{grid-template-columns:205px minmax(0,1fr)}
+  .workspace.has-inspector .right-sidebar{display:none}
+}
+@media(max-width:640px){
+  .workspace.has-inspector,.workspace.nav-collapsed.has-inspector{display:flex;flex-direction:column}
+  .workspace.has-inspector .right-sidebar{
+    display:flex;
+    order:1;
+    min-height:250px;
+    padding:18px 16px;
+    border-top:1px solid var(--line);
+    border-left:0;
+  }
+  .outline-list{max-height:260px}
+  .graph-context-menu{width:218px}
+}
