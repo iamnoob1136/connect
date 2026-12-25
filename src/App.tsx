@@ -101,6 +101,22 @@ async function deleteMediaBlob(id: string): Promise<void> {
   }
 }
 
+async function pruneUnreferencedMedia(keepIds: Set<string>): Promise<void> {
+  try {
+    const db = await openMediaDb();
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const request = db.transaction(MEDIA_STORE_NAME, "readonly").objectStore(MEDIA_STORE_NAME).getAllKeys();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("Could not inspect media storage."));
+    });
+    db.close();
+    const unusedIds = keys.filter((key): key is string => typeof key === "string" && !keepIds.has(key));
+    await Promise.all(unusedIds.map((id) => deleteMediaBlob(id)));
+  } catch {
+    // History and diagram editing should continue if media cleanup is unavailable.
+  }
+}
+
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -244,7 +260,6 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   const removeCurrentNode = () => {
     const current = getNode(id);
     if (!current) return;
-    (current.data.media || []).forEach((item) => void deleteMediaBlob(item.id));
     void deleteElements({ nodes: [current] });
   };
 
@@ -254,7 +269,6 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
 
   const removeAttachment = (mediaId: string) => {
     updateNodeData(id, { media: media.filter((item) => item.id !== mediaId) });
-    void deleteMediaBlob(mediaId);
   };
 
   return (
@@ -429,12 +443,20 @@ export default function App() {
     historyRef.current = next;
     historyIndexRef.current = next.length - 1;
     setHistoryState({ index: historyIndexRef.current, length: next.length });
+    const retainedMediaIds = new Set(next.flatMap((item) =>
+      item.nodes.flatMap((node) => node.data.media || []).map((media) => media.id)
+    ));
+    void pruneUnreferencedMedia(retainedMediaIds);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
     if (historyApplyingRef.current) {
       historyApplyingRef.current = false;
+      return;
+    }
+    if (historyIndexRef.current === -1) {
+      commitHistorySnapshot(historySnapshot);
       return;
     }
     if (historyTimerRef.current !== null) window.clearTimeout(historyTimerRef.current);
@@ -632,8 +654,6 @@ export default function App() {
 
   const deleteSelected = () => {
     if (!selectedNode) return;
-    const nodeToDelete = nodes.find((node) => node.id === selectedNode);
-    (nodeToDelete?.data.media || []).forEach((media) => void deleteMediaBlob(media.id));
     setNodes((current) => current.filter((node) => node.id !== selectedNode));
     setEdges((current) => current.filter((edge) => edge.source !== selectedNode && edge.target !== selectedNode));
     setSelectedNode(null);
