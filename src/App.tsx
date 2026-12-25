@@ -1159,6 +1159,7 @@ export default function App() {
     const node = nodes.find((item) => item.id === nodeId);
     if (!node) return;
     setSelectedNode(nodeId);
+    setNodes((current) => current.map((item) => ({ ...item, selected: item.id === nodeId })));
     if (action === "edit") {
       window.dispatchEvent(new CustomEvent("connect:edit-node", { detail: { nodeId } }));
     } else if (action === "add-child") {
@@ -1405,7 +1406,7 @@ export default function App() {
               <button className="toolbar-button" onClick={openCommand}><Search size={15}/><span>Find</span></button>
               <button className="toolbar-button" onClick={() => void autoArrange()}><RefreshCw size={15}/><span>Arrange</span></button>
               <button className="toolbar-button" onClick={() => flowRef.current?.fitView({ padding: 0.2, duration: 350 })} title="Fit all visible concepts in view"><Maximize2 size={14}/><span>Fit view</span></button>
-              <button className={"toolbar-button" + (spacePanning ? " active" : "")} title="Hold Space and drag to pan the canvas" aria-pressed={spacePanning}><span>Hand · Space</span></button>
+              <span className={"canvas-mode-hint" + (spacePanning ? " active" : "")} title="Hold Space and drag to pan"><span className="mode-key">SPACE</span> Pan</span>
               <button className={"toolbar-button declutter-toggle" + (showAllEdgeLabels ? " active" : "")} onClick={() => setShowAllEdgeLabels((value) => !value)} aria-pressed={showAllEdgeLabels} title={showAllEdgeLabels ? "Hide all relationship labels" : "Show all relationship labels"}>
                 {showAllEdgeLabels ? <EyeOff size={14}/> : <Eye size={14}/>}<span>Labels</span>
               </button>
@@ -1419,7 +1420,7 @@ export default function App() {
           <div
             id="connect-canvas"
             ref={canvasRef}
-            className="canvas-wrap"
+            className={"canvas-wrap" + (spacePanning ? " space-panning" : "")}
             onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }}
             onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file && (file.name.endsWith(".json") || file.type === "application/json")) void importJson(file); }}
           >
@@ -1563,7 +1564,18 @@ export default function App() {
       {contextMenu ? (
         <div className="graph-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} role="menu" aria-label="Canvas context menu" onPointerDown={(event) => event.stopPropagation()}>
           {!contextMenu.nodeId ? (
-            <button role="menuitem" onClick={() => { setContextMenu(null); addNode(); }}><Plus size={14}/> Add concept here</button>
+            <button role="menuitem" onClick={() => {
+              const position = flowRef.current?.screenToFlowPosition({ x: contextMenu.x, y: contextMenu.y }) ?? getCanvasCenterPosition();
+              const id = "node-" + crypto.randomUUID().slice(0, 8);
+              setNodes((current) => [...current, {
+                id, type: "knowledge", position,
+                data: { label: "New concept", category: "Concept", details: "Add a short explanation here." },
+              }]);
+              setSelectedNode(id);
+              setContextMenu(null);
+              setNotice("Concept added");
+              window.setTimeout(() => flowRef.current?.fitView({ nodes: [{ id, position, data: { label: "New concept" } } as ConnectNode], padding: 0.65, duration: 180 }), 40);
+            }}><Plus size={14}/> Add concept here</button>
           ) : (
             <>
               <div className="context-menu-heading">CONCEPT</div>
