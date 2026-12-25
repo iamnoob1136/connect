@@ -23,9 +23,9 @@ Connect does not call an AI provider and does not require an API key. Diagram ge
 - Media stored in browser IndexedDB and bundled into exported JSON
 - Drag-and-drop JSON import onto the canvas
 - Light and dark appearance modes
-- Collapsible navigation and concept inspector
+- Collapsible navigation and inline concept editing with contextual quick actions
 - Command palette (`Ctrl/⌘ + K`) for actions and concept search
-- Browser-local autosave and workspace restore
+- Browser-local autosave and workspace restore (graph metadata in localStorage; media blobs in IndexedDB)
 - Focus mode, responsive layout, and reduced-motion support
 
 ## Persistence and media
