@@ -400,6 +400,7 @@ export default function App() {
   const historyIndexRef = useRef(-1);
   const historyApplyingRef = useRef(false);
   const historyTimerRef = useRef<number | null>(null);
+  const mediaCleanupTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -443,10 +444,14 @@ export default function App() {
     historyRef.current = next;
     historyIndexRef.current = next.length - 1;
     setHistoryState({ index: historyIndexRef.current, length: next.length });
-    const retainedMediaIds = new Set(next.flatMap((item) =>
-      item.nodes.flatMap((node) => node.data.media || []).map((media) => media.id)
-    ));
-    void pruneUnreferencedMedia(retainedMediaIds);
+    if (mediaCleanupTimerRef.current !== null) window.clearTimeout(mediaCleanupTimerRef.current);
+    mediaCleanupTimerRef.current = window.setTimeout(() => {
+      const retainedMediaIds = new Set(historyRef.current.flatMap((item) =>
+        item.nodes.flatMap((node) => node.data.media || []).map((media) => media.id)
+      ));
+      void pruneUnreferencedMedia(retainedMediaIds);
+      mediaCleanupTimerRef.current = null;
+    }, 3000);
   }, []);
 
   useEffect(() => {
