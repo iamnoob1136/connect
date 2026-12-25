@@ -268,6 +268,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
       ...current.map((item) => ({ ...item, selected: false })),
       ...steps.map((item, index) => ({ ...item, selected: index === 0 })),
     ]);
+    window.dispatchEvent(new CustomEvent("connect:node-selected", { detail: { nodeId: steps[0].id } }));
     addEdges([
       { id: "edge-" + crypto.randomUUID().slice(0, 8), source: id, target: steps[0].id, label: "starts", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
       { id: "edge-" + crypto.randomUUID().slice(0, 8), source: steps[0].id, target: steps[1].id, label: "then", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
@@ -490,7 +491,6 @@ export default function App() {
         x: Math.max(8, Math.min(detail.x, window.innerWidth - 238)),
         y: Math.max(8, Math.min(detail.y, window.innerHeight - 300)),
       });
-      if (detail.nodeId) setSelectedNode(detail.nodeId);
     };
     const handleNodeSelected = (event: Event) => {
       const detail = (event as CustomEvent<{ nodeId: string | null }>).detail;
