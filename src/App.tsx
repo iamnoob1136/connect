@@ -148,7 +148,13 @@ const categoryClass = (category?: string) =>
   (category || "concept").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
-  const { updateNodeData, getNode, addNodes, addEdges, deleteElements } = useReactFlow<ConnectNode, Edge>();
+  const { updateNodeData, getNode, addNodes, addEdges, deleteElements, setNodes: setFlowNodes } = useReactFlow<ConnectNode, Edge>();
+  const addAndSelectNode = (node: ConnectNode) => {
+    setFlowNodes((current) => [
+      ...current.map((item) => ({ ...item, selected: false })),
+      { ...node, selected: true },
+    ]);
+  };
   const [previews, setPreviews] = useState<Array<{ id: string; url: string; kind: "image" | "video" }>>([]);
   const [isNearViewport, setIsNearViewport] = useState(Boolean(selected));
   const [isEditing, setIsEditing] = useState(false);
@@ -221,7 +227,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
     const current = getNode(id);
     if (!current) return;
     const nextId = "node-" + crypto.randomUUID().slice(0, 8);
-    addNodes({
+    addAndSelectNode({
       id: nextId, type: "knowledge",
       position: { x: current.position.x + 340, y: current.position.y + 35 },
       data: { label: "New concept", details: "Click this node to edit it here.", category: "Concept" },
@@ -236,7 +242,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
     const current = getNode(id);
     if (!current) return;
     const noteId = "note-" + crypto.randomUUID().slice(0, 8);
-    addNodes({
+    addAndSelectNode({
       id: noteId, type: "knowledge",
       position: { x: current.position.x + 320, y: current.position.y + 170 },
       data: { label: "Quick note", details: "Write your note here…", category: "Quick note" },
@@ -257,7 +263,10 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
       { id: "flow-action-" + flowId, type: "knowledge", position: { x: current.position.x + 350, y: current.position.y + 100 }, data: { label: "Process", details: "Describe the action or decision.", category: "Flow · Process" } },
       { id: "flow-end-" + flowId, type: "knowledge", position: { x: current.position.x + 350, y: current.position.y + 270 }, data: { label: "End", details: "Describe the outcome.", category: "Flow · End" } },
     ];
-    addNodes(steps);
+    setFlowNodes((current) => [
+      ...current.map((item) => ({ ...item, selected: false })),
+      ...steps.map((item, index) => ({ ...item, selected: index === 0 })),
+    ]);
     addEdges([
       { id: "edge-" + crypto.randomUUID().slice(0, 8), source: id, target: steps[0].id, label: "starts", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
       { id: "edge-" + crypto.randomUUID().slice(0, 8), source: steps[0].id, target: steps[1].id, label: "then", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } },
@@ -268,7 +277,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   const duplicateNode = () => {
     const current = getNode(id);
     if (!current) return;
-    addNodes({
+    addAndSelectNode({
       id: "copy-" + crypto.randomUUID().slice(0, 8), type: "knowledge",
       position: { x: current.position.x + 35, y: current.position.y + 210 },
       data: { ...current.data, label: current.data.label + " (copy)", media: [] },
@@ -670,12 +679,16 @@ export default function App() {
   const addNode = () => {
     const id = "node-" + crypto.randomUUID().slice(0, 8);
     const position = getCanvasCenterPosition();
-    setNodes((current) => [...current, {
-      id,
-      type: "knowledge",
-      position,
-      data: { label: "New concept", details: "Add a short explanation here.", category: "Concept" },
-    }]);
+    setNodes((current) => [
+      ...current.map((node) => ({ ...node, selected: false })),
+      {
+        id,
+        type: "knowledge",
+        position,
+        selected: true,
+        data: { label: "New concept", details: "Add a short explanation here.", category: "Concept" },
+      },
+    ]);
     setSelectedNode(id);
     setNotice("Concept added");
   };
@@ -686,7 +699,10 @@ export default function App() {
     const position = anchor
       ? { x: anchor.position.x + 330, y: anchor.position.y + 150 }
       : getCanvasCenterPosition();
-    setNodes((current) => [...current, { id, type: "knowledge", position, data: { label: "Quick note", details: "Write your note here…", category: "Quick note" } }]);
+    setNodes((current) => [
+      ...current.map((node) => ({ ...node, selected: false })),
+      { id, type: "knowledge", position, selected: true, data: { label: "Quick note", details: "Write your note here…", category: "Quick note" } },
+    ]);
     if (anchor) setEdges((current) => [...current, {
       id: "edge-" + crypto.randomUUID().slice(0, 8), source: anchor.id, target: id,
       label: "note", type: "smoothstep", style: { strokeDasharray: "5 5" },
@@ -707,7 +723,10 @@ export default function App() {
       { id: "flow-action-" + flowId, type: "knowledge", position: { x: origin.x + 330, y: origin.y + 160 }, data: { label: "Process", details: "Describe the action or decision.", category: "Flow · Process" } },
       { id: "flow-end-" + flowId, type: "knowledge", position: { x: origin.x + 660, y: origin.y + 320 }, data: { label: "End", details: "Describe the outcome.", category: "Flow · End" } },
     ];
-    setNodes((current) => [...current, ...steps]);
+    setNodes((current) => [
+      ...current.map((node) => ({ ...node, selected: false })),
+      ...steps.map((node, index) => ({ ...node, selected: index === 0 })),
+    ]);
     setEdges((current) => [
       ...current,
       ...(anchor ? [{ id: "edge-" + crypto.randomUUID().slice(0, 8), source: anchor.id, target: steps[0].id, label: "starts", type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed } }] : []),
@@ -1163,12 +1182,16 @@ export default function App() {
       window.dispatchEvent(new CustomEvent("connect:edit-node", { detail: { nodeId } }));
     } else if (action === "add-child") {
       const id = "node-" + crypto.randomUUID().slice(0, 8);
-      setNodes((current) => [...current, {
-        id,
-        type: "knowledge",
-        position: { x: node.position.x + 340, y: node.position.y + 35 },
-        data: { label: "New concept", category: "Concept", details: "Add a short explanation here." },
-      }]);
+      setNodes((current) => [
+        ...current.map((item) => ({ ...item, selected: false })),
+        {
+          id,
+          type: "knowledge",
+          position: { x: node.position.x + 340, y: node.position.y + 35 },
+          selected: true,
+          data: { label: "New concept", category: "Concept", details: "Add a short explanation here." },
+        },
+      ]);
       setEdges((current) => [...current, {
         id: "edge-" + crypto.randomUUID().slice(0, 8),
         source: nodeId,
@@ -1180,13 +1203,16 @@ export default function App() {
       setSelectedNode(id);
     } else if (action === "duplicate") {
       const id = "copy-" + crypto.randomUUID().slice(0, 8);
-      setNodes((current) => [...current, {
-        ...node,
-        id,
-        selected: false,
-        position: { x: node.position.x + 36, y: node.position.y + 48 },
-        data: { ...node.data, label: node.data.label + " (copy)", media: [] },
-      }]);
+      setNodes((current) => [
+        ...current.map((item) => ({ ...item, selected: false })),
+        {
+          ...node,
+          id,
+          selected: true,
+          position: { x: node.position.x + 36, y: node.position.y + 48 },
+          data: { ...node.data, label: node.data.label + " (copy)", media: [] },
+        },
+      ]);
     } else if (action === "attach-image" || action === "attach-video") {
       window.dispatchEvent(new CustomEvent("connect:attach-media", {
         detail: { nodeId, kind: action === "attach-image" ? "image" : "video" },
@@ -1568,12 +1594,13 @@ export default function App() {
               const id = "node-" + crypto.randomUUID().slice(0, 8);
               setNodes((current) => [...current, {
                 id, type: "knowledge", position,
+                selected: true,
                 data: { label: "New concept", category: "Concept", details: "Add a short explanation here." },
               }]);
               setSelectedNode(id);
               setContextMenu(null);
               setNotice("Concept added");
-              window.setTimeout(() => flowRef.current?.fitView({ padding: 0.45, duration: 180 }), 40);
+              setNotice("Concept added at pointer");
             }}><Plus size={14}/> Add concept here</button>
           ) : (
             <>
