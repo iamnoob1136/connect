@@ -455,8 +455,9 @@ export default function App() {
   }), [title, diagramType, layoutMode, nodes, edges]);
 
   const historySnapshot = useMemo<HistorySnapshot>(() => ({
-    nodes,
-    edges,
+    // Selection and drag flags are transient UI state, not meaningful edits.
+    nodes: nodes.map((node) => ({ ...node, selected: false, dragging: false, resizing: false })),
+    edges: edges.map((edge) => ({ ...edge, selected: false })),
     title,
     diagramType,
     layoutMode,
