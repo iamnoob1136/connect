@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 type NodeMedia = { id: string; name: string; mimeType: string; size: number; kind: "image" | "video" };
-type NodeData = { label: string; details?: string; category?: string; media?: NodeMedia[]; collapsed?: boolean };
+type NodeData = { label: string; details?: string; category?: string; media?: NodeMedia[]; collapsed?: boolean; branchCollapsed?: boolean };
 type ConnectNode = Node<NodeData>;
 type DiagramFile = {
   schemaVersion: "1.0";
@@ -237,7 +237,8 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
           <button title="Add quick flowchart" aria-label="Add quick flowchart" onClick={createQuickFlow}><GitBranch size={14}/></button>
           <button title="Attach photo" aria-label="Attach photo" onClick={() => attach("image")}><ImagePlus size={14}/></button>
           <button title="Attach video" aria-label="Attach video" onClick={() => attach("video")}><Video size={14}/></button>
-          <button title={collapsed ? "Expand concept" : "Collapse concept"} aria-label={collapsed ? "Expand concept" : "Collapse concept"} onClick={() => updateNodeData(id, { collapsed: !collapsed })}>{collapsed ? <Expand size={14}/> : <Shrink size={14}/>}</button>
+          <button title={data.branchCollapsed ? "Expand connected branch" : "Collapse connected branch"} aria-label={data.branchCollapsed ? "Expand connected branch" : "Collapse connected branch"} onClick={() => updateNodeData(id, { branchCollapsed: !data.branchCollapsed })}>{data.branchCollapsed ? <Expand size={14}/> : <GitBranch size={14}/>}</button>
+          <button title={collapsed ? "Show concept details" : "Hide concept details"} aria-label={collapsed ? "Show concept details" : "Hide concept details"} onClick={() => updateNodeData(id, { collapsed: !collapsed })}>{collapsed ? <Eye size={14}/> : <EyeOff size={14}/>}</button>
           <button title="Duplicate concept" aria-label="Duplicate concept" onClick={duplicateNode}><Copy size={14}/></button>
           <button className="node-action-danger" title="Delete concept" aria-label="Delete concept" onClick={removeCurrentNode}><Trash2 size={14}/></button>
         </div>
@@ -729,16 +730,46 @@ export default function App() {
     return ids;
   }, [edges, selectedNode]);
 
-  const displayNodes = useMemo(() => nodes.map((node) => ({
+  // A collapsed branch hides downstream concepts without deleting them.
+  // Shared descendants stay visible when they still have a visible incoming parent.
+  const hiddenBranchIds = useMemo(() => {
+    const hidden = new Set<string>();
+    const queue = nodes.filter((node) => node.data.branchCollapsed).map((node) => node.id);
+    const visited = new Set(queue);
+    while (queue.length) {
+      const parent = queue.shift()!;
+      edges.forEach((edge) => {
+        if (edge.source === parent && !visited.has(edge.target)) {
+          visited.add(edge.target);
+          hidden.add(edge.target);
+          queue.push(edge.target);
+        }
+      });
+    }
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const id of [...hidden]) {
+        const incoming = edges.filter((edge) => edge.target === id);
+        if (incoming.some((edge) => !hidden.has(edge.source))) {
+          hidden.delete(id);
+          changed = true;
+        }
+      }
+    }
+    return hidden;
+  }, [nodes, edges]);
+
+  const displayNodes = useMemo(() => nodes.filter((node) => !hiddenBranchIds.has(node.id)).map((node) => ({
     ...node,
     style: {
       ...node.style,
       opacity: focusConnections && selectedNode && !connectedNodeIds.has(node.id) ? 0.14 : 1,
       transition: "opacity 180ms ease",
     },
-  })), [nodes, focusConnections, selectedNode, connectedNodeIds]);
+  })), [nodes, hiddenBranchIds, focusConnections, selectedNode, connectedNodeIds]);
 
-  const displayEdges = useMemo(() => edges.map((edge) => {
+  const displayEdges = useMemo(() => edges.filter((edge) => !hiddenBranchIds.has(edge.source) && !hiddenBranchIds.has(edge.target)).map((edge) => {
     const connected = Boolean(selectedNode && (edge.source === selectedNode || edge.target === selectedNode));
     const hovered = edge.id === hoveredEdgeId;
     const highlighted = connected || hovered;
@@ -769,7 +800,7 @@ export default function App() {
         opacity: focusConnections && selectedNode && !connected ? 0.035 : highlighted ? 0.95 : 0.34,
       },
     };
-  }), [edges, selectedNode, hoveredEdgeId, showAllEdgeLabels, focusConnections, theme]);
+  }), [edges, hiddenBranchIds, selectedNode, hoveredEdgeId, showAllEdgeLabels, focusConnections, theme]);
 
   return (
     <main className="app-shell" data-theme={theme}>
@@ -874,6 +905,8 @@ export default function App() {
               onConnect={onConnect}
               onInit={(instance) => { flowRef.current = instance; }}
               onNodeClick={(_, node) => { setSelectedNode(node.id); }}
+              selectionOnDrag
+              multiSelectionKeyCode="Shift"
               onEdgeMouseEnter={(_, edge) => setHoveredEdgeId(edge.id)}
               onEdgeMouseLeave={() => setHoveredEdgeId(null)}
               onPaneClick={() => { setSelectedNode(null); setFocusConnections(false); setHoveredEdgeId(null); }}
@@ -895,7 +928,7 @@ export default function App() {
             ) : null}
           </div>
           <div className="canvas-footer">
-            <div className="footer-counts"><span><b>{nodes.length}</b> concepts</span><span><b>{edges.length}</b> connections</span></div>
+            <div className="footer-counts"><span><b>{displayNodes.length}</b> visible / {nodes.length} concepts</span><span><b>{displayEdges.length}</b> visible / {edges.length} connections</span></div>
             <span className="footer-tip"><Keyboard size={12}/> Press <kbd>N</kbd> to add · <kbd>⌘ K</kbd> for quick actions</span>
             <span className="footer-zoom">Canvas · {layoutMode}</span>
           </div>
