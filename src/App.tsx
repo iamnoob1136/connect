@@ -10,7 +10,7 @@ import {
   Github, GitBranch, LayoutGrid, Moon, Plus, PlusCircle, RefreshCw, Search,
   Sun, Trash2, Upload, Workflow, X, PanelLeftClose, PanelLeftOpen,
   Maximize2, Keyboard, ImagePlus, Video, StickyNote, Copy, Expand, Shrink, Eye, EyeOff,
-  Check, Redo2, Undo2,
+  Check, Pencil, Redo2, Undo2,
 } from "lucide-react";
 
 type NodeMedia = { id: string; name: string; mimeType: string; size: number; kind: "image" | "video" };
@@ -149,7 +149,9 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   const { updateNodeData, getNode, addNodes, addEdges, deleteElements } = useReactFlow<ConnectNode, Edge>();
   const [previews, setPreviews] = useState<Array<{ id: string; url: string; kind: "image" | "video" }>>([]);
   const [isNearViewport, setIsNearViewport] = useState(Boolean(selected));
+  const [isEditing, setIsEditing] = useState(false);
   const nodeElementRef = useRef<HTMLDivElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
   const collapsed = Boolean(data.collapsed);
   const media = data.media || [];
 
@@ -165,7 +167,12 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
 
   useEffect(() => {
     if (selected) setIsNearViewport(true);
+    else setIsEditing(false);
   }, [selected]);
+
+  useEffect(() => {
+    if (selected && isEditing) titleInputRef.current?.focus();
+  }, [selected, isEditing]);
 
   useEffect(() => {
     let cancelled = false;
@@ -272,10 +279,11 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   };
 
   return (
-    <div ref={nodeElementRef} className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "") + (collapsed ? " collapsed" : "")}>
+    <div ref={nodeElementRef} className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "") + (collapsed ? " collapsed" : "") + (isEditing ? " editing" : "")}>
       <Handle type="target" position={Position.Left} />
       {selected ? (
         <div className="node-quick-actions nodrag nopan nowheel" onPointerDown={(event) => event.stopPropagation()}>
+          <button title={isEditing ? "Finish editing" : "Edit concept"} aria-label={isEditing ? "Finish editing" : "Edit concept"} onClick={() => setIsEditing((current) => !current)}>{isEditing ? <Check size={14}/> : <Pencil size={14}/>}</button>
           <button title="Add connected concept" aria-label="Add connected concept" onClick={createConnectedConcept}><PlusCircle size={14}/></button>
           <button title="Add quick note" aria-label="Add quick note" onClick={createQuickNote}><StickyNote size={14}/></button>
           <button title="Add quick flowchart" aria-label="Add quick flowchart" onClick={createQuickFlow}><GitBranch size={14}/></button>
@@ -287,24 +295,43 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
           <button className="node-action-danger" title="Delete concept" aria-label="Delete concept" onClick={removeCurrentNode}><Trash2 size={14}/></button>
         </div>
       ) : null}
-      <div className="knowledge-category">{selected ? (
-        <input className="node-inline-category nodrag" aria-label="Edit concept category" value={data.category || ""} placeholder="Category"
+      <div className="knowledge-category">
+        {selected && isEditing ? (
+          <input className="node-inline-category nodrag" aria-label="Edit concept category" value={data.category || ""} placeholder="Category"
+            onPointerDown={(event) => event.stopPropagation()}
+            onChange={(event) => updateNodeData(id, { category: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); setIsEditing(false); }
+            }}/>
+        ) : (
+          <span title={selected ? "Double-click to edit category" : undefined} onDoubleClick={() => setIsEditing(true)}>
+            {data.category || "CONCEPT"}
+          </span>
+        )}
+      </div>
+      {selected && isEditing ? (
+        <input ref={titleInputRef} className="node-inline-title nodrag" aria-label="Edit concept name" value={data.label}
           onPointerDown={(event) => event.stopPropagation()}
-          onChange={(event) => updateNodeData(id, { category: event.target.value })}/>
-      ) : (data.category || "CONCEPT")}</div>
-      {selected ? (
-        <input className="node-inline-title nodrag" aria-label="Edit concept name" value={data.label}
-          onPointerDown={(event) => event.stopPropagation()}
-          onChange={(event) => updateNodeData(id, { label: event.target.value })}/>
-      ) : <div className="knowledge-title">{data.label}</div>}
+          onChange={(event) => updateNodeData(id, { label: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); setIsEditing(false); }
+          }}/>
+      ) : (
+        <div className="knowledge-title" title="Double-click to edit" onDoubleClick={() => setIsEditing(true)}>{data.label}</div>
+      )}
       {!collapsed ? (
         <>
-          {selected ? (
+          {selected && isEditing ? (
             <textarea className="node-inline-details nodrag nowheel" aria-label="Edit concept notes" rows={3}
               value={data.details || ""} placeholder="Write notes or an explanation directly on this concept…"
               onPointerDown={(event) => event.stopPropagation()}
-              onChange={(event) => updateNodeData(id, { details: event.target.value })}/>
-          ) : (data.details ? <div className="knowledge-details">{data.details}</div> : null)}
+              onChange={(event) => updateNodeData(id, { details: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
+                  event.preventDefault(); setIsEditing(false);
+                }
+              }}/>
+          ) : (data.details ? <div className="knowledge-details" title="Double-click to edit" onDoubleClick={() => setIsEditing(true)}>{data.details}</div> : null)}
           {previews.length > 0 ? (
             <div className={"node-media-list nodrag nopan nowheel" + (selected ? " node-media-editing" : "")}>
               {previews.slice(0, selected ? 24 : 2).map((item) => (
