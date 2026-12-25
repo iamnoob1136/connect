@@ -3,6 +3,7 @@ import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow,
   addEdge, useEdgesState, useNodesState, useReactFlow,
   type Connection, type Edge, type Node, type NodeProps, type ReactFlowInstance,
+  SelectionMode,
 } from "@xyflow/react";
 import ELK from "elkjs/lib/elk.bundled.js";
 import {
@@ -26,6 +27,7 @@ type DiagramFile = {
   viewport?: { x: number; y: number; zoom: number };
   mediaAssets?: Array<{ id: string; dataUrl: string }>;
 };
+type ContextMenuState = { nodeId: string | null; x: number; y: number };
 type HistorySnapshot = {
   nodes: ConnectNode[];
   edges: Edge[];
@@ -175,6 +177,15 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   }, [selected, isEditing]);
 
   useEffect(() => {
+    const handleEditRequest = (event: Event) => {
+      const detail = (event as CustomEvent<{ nodeId: string }>).detail;
+      if (detail?.nodeId === id) setIsEditing(true);
+    };
+    window.addEventListener("connect:edit-node", handleEditRequest);
+    return () => window.removeEventListener("connect:edit-node", handleEditRequest);
+  }, [id]);
+
+  useEffect(() => {
     let cancelled = false;
     const createdUrls: string[] = [];
     if (!isNearViewport || collapsed || media.length === 0) {
@@ -279,7 +290,17 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   };
 
   return (
-    <div ref={nodeElementRef} className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "") + (collapsed ? " collapsed" : "") + (isEditing ? " editing" : "")}>
+    <div
+      ref={nodeElementRef}
+      className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "") + (collapsed ? " collapsed" : "") + (isEditing ? " editing" : "")}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        window.dispatchEvent(new CustomEvent("connect:node-context", {
+          detail: { nodeId: id, x: event.clientX, y: event.clientY },
+        }));
+      }}
+    >
       <Handle type="target" position={Position.Left} />
       {selected ? (
         <div className="node-quick-actions nodrag nopan nowheel" onPointerDown={(event) => event.stopPropagation()}>
@@ -421,6 +442,9 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [hydrated, setHydrated] = useState(false);
+  const [spacePanning, setSpacePanning] = useState(false);
+  const [outlineQuery, setOutlineQuery] = useState("");
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const flowRef = useRef<ReactFlowInstance<ConnectNode, Edge> | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HistorySnapshot[]>([]);
@@ -439,10 +463,30 @@ export default function App() {
       const detail = (event as CustomEvent<{ nodeId: string; kind: "image" | "video" }>).detail;
       if (!detail?.nodeId) return;
       setSelectedNode(detail.nodeId);
+      setContextMenu(null);
       window.setTimeout(() => (detail.kind === "image" ? photoInputRef : videoInputRef).current?.click(), 0);
     };
+    const handleNodeContext = (event: Event) => {
+      const detail = (event as CustomEvent<ContextMenuState>).detail;
+      if (!detail) return;
+      setContextMenu({
+        nodeId: detail.nodeId,
+        x: Math.max(8, Math.min(detail.x, window.innerWidth - 238)),
+        y: Math.max(8, Math.min(detail.y, window.innerHeight - 300)),
+      });
+      if (detail.nodeId) setSelectedNode(detail.nodeId);
+    };
+    const dismissContextMenu = (event: PointerEvent) => {
+      if (!(event.target as HTMLElement | null)?.closest?.(".graph-context-menu")) setContextMenu(null);
+    };
     window.addEventListener("connect:attach-media", handleAttach);
-    return () => window.removeEventListener("connect:attach-media", handleAttach);
+    window.addEventListener("connect:node-context", handleNodeContext);
+    window.addEventListener("pointerdown", dismissContextMenu);
+    return () => {
+      window.removeEventListener("connect:attach-media", handleAttach);
+      window.removeEventListener("connect:node-context", handleNodeContext);
+      window.removeEventListener("pointerdown", dismissContextMenu);
+    };
   }, []);
 
   const fileData = useMemo<DiagramFile>(() => ({
@@ -890,6 +934,50 @@ export default function App() {
         redo();
         return;
       }
+      if (event.code === "Space" && !typing && target?.tagName !== "BUTTON" && target?.tagName !== "A") {
+        event.preventDefault();
+        setSpacePanning(true);
+        return;
+      }
+      if (!typing && (event.metaKey || event.ctrlKey) && (event.key === "+" || event.key === "=")) {
+        event.preventDefault();
+        flowRef.current?.zoomIn({ duration: 120 });
+        return;
+      }
+      if (!typing && (event.metaKey || event.ctrlKey) && event.key === "-") {
+        event.preventDefault();
+        flowRef.current?.zoomOut({ duration: 120 });
+        return;
+      }
+      if (!typing && (event.metaKey || event.ctrlKey) && event.key === "0") {
+        event.preventDefault();
+        flowRef.current?.fitView({ padding: 0.2, duration: 250 });
+        return;
+      }
+      if (!typing && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+        const active = nodes.filter((node) => node.selected);
+        if (active.length) {
+          event.preventDefault();
+          const delta = event.shiftKey ? 10 : 1;
+          const dx = event.key === "ArrowLeft" ? -delta : event.key === "ArrowRight" ? delta : 0;
+          const dy = event.key === "ArrowUp" ? -delta : event.key === "ArrowDown" ? delta : 0;
+          const ids = new Set(active.map((node) => node.id));
+          setNodes((current) => current.map((node) => ids.has(node.id)
+            ? { ...node, position: { x: node.position.x + dx, y: node.position.y + dy } }
+            : node));
+          setLayoutMode("manual");
+          return;
+        }
+        if (!selectedNode && flowRef.current) {
+          event.preventDefault();
+          const viewport = flowRef.current.getViewport();
+          const distance = event.shiftKey ? 120 : 48;
+          const dx = event.key === "ArrowLeft" ? distance : event.key === "ArrowRight" ? -distance : 0;
+          const dy = event.key === "ArrowUp" ? distance : event.key === "ArrowDown" ? -distance : 0;
+          void flowRef.current.setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy }, { duration: 70 });
+          return;
+        }
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         openCommand();
@@ -913,8 +1001,18 @@ export default function App() {
         deleteSelected();
       }
     };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") setSpacePanning(false);
+    };
+    const onWindowBlur = () => setSpacePanning(false);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onWindowBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onWindowBlur);
+    };
   });
 
   const normalizedQuery = commandQuery.trim().toLowerCase();
@@ -940,6 +1038,171 @@ export default function App() {
   const filteredNodes = normalizedQuery
     ? nodes.filter((node) => (node.data.label + " " + (node.data.category || "") + " " + (node.data.details || "")).toLowerCase().includes(normalizedQuery)).slice(0, 6)
     : [];
+
+  const selectedCanvasNodes = useMemo(() => nodes.filter((node) => node.selected), [nodes]);
+  const inspectorNode = selectedCanvasNodes.length === 1
+    ? selectedCanvasNodes[0]
+    : selectedCanvasNodes.length === 0 && selectedNode
+      ? nodes.find((node) => node.id === selectedNode)
+      : undefined;
+  const selectionCount = Math.max(selectedCanvasNodes.length, inspectorNode ? 1 : 0);
+  const filteredOutlineNodes = nodes.filter((node) =>
+    (node.data.label + " " + (node.data.category || "") + " " + (node.data.details || ""))
+      .toLowerCase().includes(outlineQuery.trim().toLowerCase())
+  );
+
+  const getNodeDimensions = (node: ConnectNode) => {
+    const measured = (node as ConnectNode & { measured?: { width?: number; height?: number } }).measured;
+    return {
+      width: measured?.width ?? node.width ?? 286,
+      height: measured?.height ?? node.height ?? 150,
+    };
+  };
+
+  const alignSelectedNodes = (alignment: "left" | "center-x" | "right" | "top" | "center-y" | "bottom") => {
+    const selected = nodes.filter((node) => node.selected);
+    if (selected.length < 2) return;
+    const boxes = selected.map((node) => ({ node, size: getNodeDimensions(node) }));
+    const left = Math.min(...boxes.map(({ node }) => node.position.x));
+    const right = Math.max(...boxes.map(({ node, size }) => node.position.x + size.width));
+    const top = Math.min(...boxes.map(({ node }) => node.position.y));
+    const bottom = Math.max(...boxes.map(({ node, size }) => node.position.y + size.height));
+    const centerX = (left + right) / 2;
+    const centerY = (top + bottom) / 2;
+    setNodes((current) => current.map((node) => {
+      if (!node.selected) return node;
+      const size = getNodeDimensions(node);
+      const position = { ...node.position };
+      if (alignment === "left") position.x = left;
+      if (alignment === "center-x") position.x = centerX - size.width / 2;
+      if (alignment === "right") position.x = right - size.width;
+      if (alignment === "top") position.y = top;
+      if (alignment === "center-y") position.y = centerY - size.height / 2;
+      if (alignment === "bottom") position.y = bottom - size.height;
+      return { ...node, position };
+    }));
+    setLayoutMode("manual");
+    setNotice("Selected concepts aligned");
+  };
+
+  const distributeSelectedNodes = (axis: "horizontal" | "vertical") => {
+    const selected = nodes.filter((node) => node.selected);
+    if (selected.length < 3) return;
+    const horizontal = axis === "horizontal";
+    const ordered = [...selected].sort((a, b) =>
+      horizontal ? a.position.x - b.position.x : a.position.y - b.position.y
+    );
+    const first = ordered[0];
+    const last = ordered[ordered.length - 1];
+    const firstSize = getNodeDimensions(first);
+    const lastSize = getNodeDimensions(last);
+    const start = horizontal ? first.position.x : first.position.y;
+    const end = horizontal
+      ? last.position.x + lastSize.width
+      : last.position.y + lastSize.height;
+    const totalSize = ordered.reduce((sum, node) => {
+      const size = getNodeDimensions(node);
+      return sum + (horizontal ? size.width : size.height);
+    }, 0);
+    const gap = (end - start - totalSize) / (ordered.length - 1);
+    let cursor = start;
+    const positions = new Map<string, number>();
+    ordered.forEach((node) => {
+      positions.set(node.id, cursor);
+      const size = getNodeDimensions(node);
+      cursor += (horizontal ? size.width : size.height) + gap;
+    });
+    setNodes((current) => current.map((node) => {
+      if (!positions.has(node.id)) return node;
+      return {
+        ...node,
+        position: horizontal
+          ? { ...node.position, x: positions.get(node.id)! }
+          : { ...node.position, y: positions.get(node.id)! },
+      };
+    }));
+    setLayoutMode("manual");
+    setNotice(horizontal ? "Concepts distributed horizontally" : "Concepts distributed vertically");
+  };
+
+  const updateInspectorNode = (nodeId: string, changes: Partial<NodeData>) => {
+    setNodes((current) => current.map((node) =>
+      node.id === nodeId ? { ...node, data: { ...node.data, ...changes } } : node
+    ));
+  };
+
+  const updateInspectorPosition = (nodeId: string, axis: "x" | "y", value: number) => {
+    if (!Number.isFinite(value)) return;
+    setNodes((current) => current.map((node) =>
+      node.id === nodeId
+        ? { ...node, position: { ...node.position, [axis]: value } }
+        : node
+    ));
+    setLayoutMode("manual");
+  };
+
+  const focusNode = (nodeId: string) => {
+    const node = nodes.find((item) => item.id === nodeId);
+    if (!node) return;
+    setSelectedNode(nodeId);
+    setSelectedEdgeId(null);
+    setNodes((current) => current.map((item) => ({ ...item, selected: item.id === nodeId })));
+    window.setTimeout(() => flowRef.current?.fitView({ nodes: [node], padding: 0.55, duration: 350 }), 40);
+  };
+
+  const runNodeContextAction = (action: "edit" | "add-child" | "duplicate" | "attach-image" | "attach-video" | "collapse" | "delete" | "focus", nodeId: string | null) => {
+    setContextMenu(null);
+    if (!nodeId) {
+      if (action === "add-child") addNode();
+      return;
+    }
+    const node = nodes.find((item) => item.id === nodeId);
+    if (!node) return;
+    setSelectedNode(nodeId);
+    if (action === "edit") {
+      window.dispatchEvent(new CustomEvent("connect:edit-node", { detail: { nodeId } }));
+    } else if (action === "add-child") {
+      const id = "node-" + crypto.randomUUID().slice(0, 8);
+      setNodes((current) => [...current, {
+        id,
+        type: "knowledge",
+        position: { x: node.position.x + 340, y: node.position.y + 35 },
+        data: { label: "New concept", category: "Concept", details: "Add a short explanation here." },
+      }]);
+      setEdges((current) => [...current, {
+        id: "edge-" + crypto.randomUUID().slice(0, 8),
+        source: nodeId,
+        target: id,
+        label: "related to",
+        type: "smoothstep",
+        markerEnd: { type: MarkerType.ArrowClosed },
+      }]);
+      setSelectedNode(id);
+    } else if (action === "duplicate") {
+      const id = "copy-" + crypto.randomUUID().slice(0, 8);
+      setNodes((current) => [...current, {
+        ...node,
+        id,
+        selected: false,
+        position: { x: node.position.x + 36, y: node.position.y + 48 },
+        data: { ...node.data, label: node.data.label + " (copy)", media: [] },
+      }]);
+    } else if (action === "attach-image" || action === "attach-video") {
+      window.dispatchEvent(new CustomEvent("connect:attach-media", {
+        detail: { nodeId, kind: action === "attach-image" ? "image" : "video" },
+      }));
+    } else if (action === "collapse") {
+      setNodes((current) => current.map((item) => item.id === nodeId
+        ? { ...item, data: { ...item.data, branchCollapsed: !item.data.branchCollapsed } }
+        : item));
+    } else if (action === "delete") {
+      setNodes((current) => current.filter((item) => item.id !== nodeId));
+      setEdges((current) => current.filter((edge) => edge.source !== nodeId && edge.target !== nodeId));
+      setSelectedNode(null);
+    } else if (action === "focus") {
+      focusNode(nodeId);
+    }
+  };
 
   const connectedNodeIds = useMemo(() => {
     const ids = new Set<string>();
@@ -1059,7 +1322,7 @@ export default function App() {
         </div>
       </header>
 
-      <section className={"workspace" + (!navOpen ? " nav-collapsed" : "") + (focusMode ? " focus-mode" : "")}>
+      <section className={"workspace" + (!navOpen ? " nav-collapsed" : "") + (focusMode ? " focus-mode" : "") + (selectionCount > 0 && !focusMode ? " has-inspector" : "")}>
         <aside className={"sidebar left-sidebar" + (!navOpen ? " collapsed" : "")} aria-label="Workspace navigation">
           {navOpen ? (
             <>
@@ -1081,6 +1344,37 @@ export default function App() {
                 <button className="side-link" onClick={() => fileInputRef.current?.click()}><Upload size={16} /><span>Import JSON</span></button>
                 <button className="side-link" onClick={exportJson}><Download size={16} /><span>Export JSON</span></button>
                 <button className="side-link" onClick={() => void autoArrange()}><RefreshCw size={16} /><span>Auto arrange</span></button>
+              </div>
+              <div className="sidebar-section outline-section">
+                <div className="outline-heading">
+                  <span className="section-label">CONCEPTS</span>
+                  <span className="outline-count">{nodes.length}</span>
+                </div>
+                <input
+                  className="text-field outline-search"
+                  aria-label="Search concepts in outline"
+                  value={outlineQuery}
+                  onChange={(event) => setOutlineQuery(event.target.value)}
+                  placeholder="Find a concept…"
+                />
+                <div className="outline-list">
+                  {filteredOutlineNodes.slice(0, 120).map((node) => (
+                    <button
+                      key={node.id}
+                      className={"outline-item" + (selectedNode === node.id ? " active" : "")}
+                      title={node.data.label}
+                      onClick={() => focusNode(node.id)}
+                    >
+                      <span className="outline-item-dot"/>
+                      <span className="outline-item-copy">
+                        <strong>{node.data.label || "Untitled"}</strong>
+                        <small>{node.data.category || "Concept"}</small>
+                      </span>
+                    </button>
+                  ))}
+                  {filteredOutlineNodes.length === 0 ? <div className="outline-empty">No matching concepts</div> : null}
+                  {filteredOutlineNodes.length > 120 ? <div className="outline-empty">Showing 120 of {filteredOutlineNodes.length} concepts. Search to narrow the list.</div> : null}
+                </div>
               </div>
               <div className="sidebar-tip">
                 <div className="tip-icon"><FileJson size={16}/></div>
@@ -1111,6 +1405,7 @@ export default function App() {
               <button className="toolbar-button" onClick={openCommand}><Search size={15}/><span>Find</span></button>
               <button className="toolbar-button" onClick={() => void autoArrange()}><RefreshCw size={15}/><span>Arrange</span></button>
               <button className="toolbar-button" onClick={() => flowRef.current?.fitView({ padding: 0.2, duration: 350 })} title="Fit all visible concepts in view"><Maximize2 size={14}/><span>Fit view</span></button>
+              <button className={"toolbar-button" + (spacePanning ? " active" : "")} title="Hold Space and drag to pan the canvas" aria-pressed={spacePanning}><span>Hand · Space</span></button>
               <button className={"toolbar-button declutter-toggle" + (showAllEdgeLabels ? " active" : "")} onClick={() => setShowAllEdgeLabels((value) => !value)} aria-pressed={showAllEdgeLabels} title={showAllEdgeLabels ? "Hide all relationship labels" : "Show all relationship labels"}>
                 {showAllEdgeLabels ? <EyeOff size={14}/> : <Eye size={14}/>}<span>Labels</span>
               </button>
@@ -1144,11 +1439,21 @@ export default function App() {
                 setEdgeLabelDraft(typeof edge.label === "string" ? edge.label : "");
                 setSelectedNode(null);
               }}
-              selectionOnDrag
+              selectionOnDrag={!spacePanning}
+              panOnDrag={spacePanning ? true : [1, 2]}
+              selectionMode={SelectionMode.Partial}
               multiSelectionKeyCode="Shift"
               onEdgeMouseEnter={(_, edge) => setHoveredEdgeId(edge.id)}
               onEdgeMouseLeave={() => setHoveredEdgeId(null)}
-              onPaneClick={() => { setSelectedNode(null); setSelectedEdgeId(null); setFocusConnections(false); setHoveredEdgeId(null); }}
+              onPaneClick={() => { setSelectedNode(null); setSelectedEdgeId(null); setFocusConnections(false); setHoveredEdgeId(null); setContextMenu(null); }}
+              onPaneContextMenu={(event) => {
+                event.preventDefault();
+                setContextMenu({
+                  nodeId: null,
+                  x: Math.max(8, Math.min(event.clientX, window.innerWidth - 238)),
+                  y: Math.max(8, Math.min(event.clientY, window.innerHeight - 300)),
+                });
+              }}
               fitView
               fitViewOptions={{ padding: 0.24 }}
               defaultEdgeOptions={{ type: "smoothstep" }}
@@ -1191,7 +1496,89 @@ export default function App() {
             <span className="footer-zoom">Canvas · {layoutMode}</span>
           </div>
         </section>
+
+        {selectionCount > 0 && !focusMode ? (
+          <aside className="sidebar right-sidebar properties-sidebar" aria-label="Selection properties">
+            <div className="inspector-header">
+              <div>
+                <span className="section-label">INSPECTOR</span>
+                <h2>{selectionCount > 1 ? selectionCount + " concepts selected" : "Concept properties"}</h2>
+              </div>
+              <button className="subtle-icon" onClick={() => {
+                setSelectedNode(null);
+                setNodes((current) => current.map((node) => ({ ...node, selected: false })));
+              }} aria-label="Close inspector" title="Close inspector"><X size={15}/></button>
+            </div>
+            {selectionCount > 1 ? (
+              <>
+                <p className="inspector-help">Arrange selected concepts with precise alignment and spacing controls.</p>
+                <div className="inspector-group">
+                  <span className="field-label">ALIGN</span>
+                  <div className="inspector-button-grid">
+                    <button onClick={() => alignSelectedNodes("left")}>Align left</button>
+                    <button onClick={() => alignSelectedNodes("center-x")}>Center X</button>
+                    <button onClick={() => alignSelectedNodes("right")}>Align right</button>
+                    <button onClick={() => alignSelectedNodes("top")}>Align top</button>
+                    <button onClick={() => alignSelectedNodes("center-y")}>Center Y</button>
+                    <button onClick={() => alignSelectedNodes("bottom")}>Align bottom</button>
+                  </div>
+                </div>
+                <div className="inspector-group">
+                  <span className="field-label">DISTRIBUTE</span>
+                  <div className="inspector-button-grid">
+                    <button disabled={selectionCount < 3} onClick={() => distributeSelectedNodes("horizontal")}>Horizontal spacing</button>
+                    <button disabled={selectionCount < 3} onClick={() => distributeSelectedNodes("vertical")}>Vertical spacing</button>
+                  </div>
+                </div>
+                <button className="inspector-secondary" onClick={() => flowRef.current?.fitView({ nodes: selectedCanvasNodes, padding: 0.5, duration: 250 })}>
+                  <Focus size={14}/> Focus selection
+                </button>
+              </>
+            ) : inspectorNode ? (
+              <>
+                <div className="selected-chip"><span className="selected-chip-dot"/>{inspectorNode.data.category || "Concept"}<span className="selected-node-id">{inspectorNode.id}</span></div>
+                <label className="field-label" htmlFor="inspector-title">NAME</label>
+                <input id="inspector-title" className="text-field" value={inspectorNode.data.label} onChange={(event) => updateInspectorNode(inspectorNode.id, { label: event.target.value })}/>
+                <label className="field-label" htmlFor="inspector-category">CATEGORY</label>
+                <input id="inspector-category" className="text-field" value={inspectorNode.data.category || ""} onChange={(event) => updateInspectorNode(inspectorNode.id, { category: event.target.value })}/>
+                <label className="field-label" htmlFor="inspector-details">DETAILS</label>
+                <textarea id="inspector-details" className="text-field inspector-notes" value={inspectorNode.data.details || ""} onChange={(event) => updateInspectorNode(inspectorNode.id, { details: event.target.value })} placeholder="Add notes or an explanation…"/>
+                <div className="inspector-group">
+                  <span className="field-label">POSITION</span>
+                  <div className="position-grid">
+                    <label>X<input className="text-field" type="number" value={Math.round(inspectorNode.position.x)} onChange={(event) => updateInspectorPosition(inspectorNode.id, "x", Number(event.target.value))}/></label>
+                    <label>Y<input className="text-field" type="number" value={Math.round(inspectorNode.position.y)} onChange={(event) => updateInspectorPosition(inspectorNode.id, "y", Number(event.target.value))}/></label>
+                  </div>
+                </div>
+                <button className="inspector-secondary" onClick={() => window.dispatchEvent(new CustomEvent("connect:edit-node", { detail: { nodeId: inspectorNode.id } }))}>
+                  <Pencil size={14}/> Edit on canvas
+                </button>
+                <button className="danger-button" onClick={() => runNodeContextAction("delete", inspectorNode.id)}><Trash2 size={14}/> Delete concept</button>
+              </>
+            ) : null}
+          </aside>
+        ) : null}
       </section>
+
+      {contextMenu ? (
+        <div className="graph-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} role="menu" aria-label="Canvas context menu" onPointerDown={(event) => event.stopPropagation()}>
+          {!contextMenu.nodeId ? (
+            <button role="menuitem" onClick={() => { setContextMenu(null); addNode(); }}><Plus size={14}/> Add concept here</button>
+          ) : (
+            <>
+              <div className="context-menu-heading">CONCEPT</div>
+              <button role="menuitem" onClick={() => runNodeContextAction("edit", contextMenu.nodeId)}><Pencil size={14}/> Edit concept</button>
+              <button role="menuitem" onClick={() => runNodeContextAction("add-child", contextMenu.nodeId)}><PlusCircle size={14}/> Add connected concept</button>
+              <button role="menuitem" onClick={() => runNodeContextAction("duplicate", contextMenu.nodeId)}><Copy size={14}/> Duplicate</button>
+              <button role="menuitem" onClick={() => runNodeContextAction("attach-image", contextMenu.nodeId)}><ImagePlus size={14}/> Attach image</button>
+              <button role="menuitem" onClick={() => runNodeContextAction("attach-video", contextMenu.nodeId)}><Video size={14}/> Attach video</button>
+              <button role="menuitem" onClick={() => runNodeContextAction("collapse", contextMenu.nodeId)}><Shrink size={14}/> Toggle branch</button>
+              <button role="menuitem" onClick={() => runNodeContextAction("focus", contextMenu.nodeId)}><Focus size={14}/> Focus concept</button>
+              <button role="menuitem" className="context-danger" onClick={() => runNodeContextAction("delete", contextMenu.nodeId)}><Trash2 size={14}/> Delete</button>
+            </>
+          )}
+        </div>
+      ) : null}
 
       <input ref={fileInputRef} type="file" accept="application/json,.json" hidden onChange={(event) => void importJson(event.target.files?.[0])}/>
       <input ref={photoInputRef} type="file" accept="image/*" hidden onChange={(event) => void attachMedia(event.target.files?.[0], "image")}/>
