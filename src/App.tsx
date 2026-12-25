@@ -27,6 +27,8 @@ type DiagramFile = {
 };
 type Theme = "dark" | "light";
 const STORAGE_KEY = "connect.workspace.v1";
+const STORAGE_BACKUP_KEY = "connect.workspace.backup.v1";
+const AUTOSAVE_DELAY_MS = 650;
 const THEME_KEY = "connect.theme";
 const MAX_PHOTOS_PER_NODE = 20;
 const MAX_VIDEOS_PER_NODE = 4;
@@ -122,14 +124,34 @@ const categoryClass = (category?: string) =>
 function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   const { updateNodeData, getNode, addNodes, addEdges, deleteElements } = useReactFlow<ConnectNode, Edge>();
   const [previews, setPreviews] = useState<Array<{ id: string; url: string; kind: "image" | "video" }>>([]);
+  const [isNearViewport, setIsNearViewport] = useState(Boolean(selected));
+  const nodeElementRef = useRef<HTMLDivElement>(null);
   const collapsed = Boolean(data.collapsed);
   const media = data.media || [];
 
   useEffect(() => {
+    const element = nodeElementRef.current;
+    if (!element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      setIsNearViewport(entries.some((entry) => entry.isIntersecting));
+    }, { rootMargin: "240px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (selected) setIsNearViewport(true);
+  }, [selected]);
+
+  useEffect(() => {
     let cancelled = false;
     const createdUrls: string[] = [];
+    if (!isNearViewport || collapsed || media.length === 0) {
+      setPreviews([]);
+      return () => { cancelled = true; };
+    }
     const load = async () => {
-      const next = await Promise.all(media.map(async (item) => {
+      const next = await Promise.all(media.slice(0, selected ? 24 : 2).map(async (item) => {
         try {
           const blob = await readMediaBlob(item.id);
           if (!blob) return null;
@@ -151,7 +173,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
       cancelled = true;
       createdUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [data.media]);
+  }, [data.media, isNearViewport, collapsed, selected]);
 
   const createConnectedConcept = () => {
     const current = getNode(id);
@@ -228,7 +250,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
   };
 
   return (
-    <div className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "") + (collapsed ? " collapsed" : "")}>
+    <div ref={nodeElementRef} className={"knowledge-node " + categoryClass(data.category) + (selected ? " selected" : "") + (collapsed ? " collapsed" : "")}>
       <Handle type="target" position={Position.Left} />
       {selected ? (
         <div className="node-quick-actions nodrag nopan nowheel" onPointerDown={(event) => event.stopPropagation()}>
@@ -266,8 +288,8 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
               {previews.slice(0, selected ? 24 : 2).map((item) => (
                 <div className="node-media-item" key={item.id}>
                   {item.kind === "image"
-                    ? <img src={item.url} alt={media.find((entry) => entry.id === item.id)?.name || "Attachment"} className="node-media-image"/>
-                    : <video src={item.url} className="node-media-video" controls preload="metadata" playsInline/>}
+                    ? <img src={item.url} alt={media.find((entry) => entry.id === item.id)?.name || "Attachment"} className="node-media-image" loading="lazy" decoding="async"/>
+                    : <video src={item.url} className="node-media-video" controls preload="none" playsInline/>}
                   {selected ? <button className="node-media-remove" title="Remove attachment" aria-label="Remove attachment" onClick={() => removeAttachment(item.id)}><X size={12}/></button> : null}
                 </div>
               ))}
@@ -375,24 +397,28 @@ export default function App() {
   }), [title, diagramType, layoutMode, nodes, edges]);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as DiagramFile;
-        if (parsed.schemaVersion === "1.0" && Array.isArray(parsed.graph?.nodes) && Array.isArray(parsed.graph?.edges)) {
-          const ids = new Set(parsed.graph.nodes.map((node) => node.id));
-          if (parsed.graph.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))) {
-            setNodes(parsed.graph.nodes.map((node) => ({ ...node, type: "knowledge", data: { ...node.data, label: String(node.data?.label || "Untitled") } })));
-            setEdges(parsed.graph.edges);
-            setTitle(parsed.title || "Untitled diagram");
-            setDiagramType(parsed.diagramType || "knowledge-graph");
-            setLayoutMode(parsed.layout?.mode || "manual");
-            setNotice("Restored your last workspace");
-          }
-        }
-      }
-    } catch {
-      setNotice("Starting a fresh workspace");
+    const restoreCandidate = (raw: string | null): DiagramFile | null => {
+      if (!raw) return null;
+      try {
+        const parsed = JSON.parse(raw) as DiagramFile;
+        if (parsed.schemaVersion !== "1.0" || !Array.isArray(parsed.graph?.nodes) || !Array.isArray(parsed.graph?.edges)) return null;
+        const ids = new Set(parsed.graph.nodes.map((node) => node.id));
+        if (!parsed.graph.edges.every((edge) => ids.has(edge.source) && ids.has(edge.target))) return null;
+        return parsed;
+      } catch { return null; }
+    };
+    const primary = restoreCandidate(localStorage.getItem(STORAGE_KEY));
+    const backup = primary ? null : restoreCandidate(localStorage.getItem(STORAGE_BACKUP_KEY));
+    const restored = primary || backup;
+    if (restored) {
+      setNodes(restored.graph.nodes.map((node) => ({ ...node, type: "knowledge", data: { ...node.data, label: String(node.data?.label || "Untitled") } })));
+      setEdges(restored.graph.edges);
+      setTitle(restored.title || "Untitled diagram");
+      setDiagramType(restored.diagramType || "knowledge-graph");
+      setLayoutMode(restored.layout?.mode || "manual");
+      setNotice(backup ? "Recovered previous workspace backup" : "Restored your last workspace");
+    } else if (localStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_BACKUP_KEY)) {
+      setNotice("Workspace recovery failed · import a JSON backup");
     }
     setHydrated(true);
   }, [setNodes, setEdges]);
@@ -404,12 +430,21 @@ export default function App() {
 
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(fileData));
-      setNotice("Saved in this browser");
-    } catch {
-      setNotice("Browser storage is unavailable · export a backup");
-    }
+    setNotice("Saving…");
+    const timeout = window.setTimeout(() => {
+      try {
+        const next = JSON.stringify(fileData);
+        const previous = localStorage.getItem(STORAGE_KEY);
+        if (previous && previous !== next) {
+          try { localStorage.setItem(STORAGE_BACKUP_KEY, previous); } catch { /* Keep the primary save attempt available. */ }
+        }
+        localStorage.setItem(STORAGE_KEY, next);
+        setNotice("Saved in this browser");
+      } catch {
+        setNotice("Save failed · export a backup");
+      }
+    }, AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timeout);
   }, [fileData, hydrated]);
 
   const onConnect = useCallback((connection: Connection) => {
