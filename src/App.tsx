@@ -948,9 +948,7 @@ export default function App() {
     if (action === "declutter") { setShowAllEdgeLabels(false); setFocusConnections(true); }
     if (action.startsWith("node:")) {
       const id = action.slice(5);
-      setSelectedNode(id);
-      const node = nodes.find((item) => item.id === id);
-      if (node) window.setTimeout(() => flowRef.current?.fitView({ nodes: [node], padding: 0.55, duration: 400 }), 50);
+      focusNode(id);
     }
   };
 
@@ -1025,6 +1023,8 @@ export default function App() {
       }
       if (event.key === "Escape") {
         setCommandOpen(false);
+        setContextMenu(null);
+        setSelectedEdgeId(null);
         return;
       }
       if (!typing && event.key.toLowerCase() === "n") {
