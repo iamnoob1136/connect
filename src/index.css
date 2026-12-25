@@ -547,3 +547,71 @@ kbd{padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:va
     transition-duration:.01ms!important;
   }
 }
+
+
+/* Phase 6 — editing essentials */
+.history-button:disabled{
+  opacity:.34;
+  cursor:not-allowed;
+  box-shadow:none;
+}
+.history-button:not(:disabled):hover{
+  color:var(--accent-strong);
+  border-color:var(--accent-border);
+  background:var(--accent-soft);
+}
+.edge-editor{
+  position:absolute;
+  z-index:12;
+  top:14px;
+  right:16px;
+  display:flex;
+  align-items:center;
+  gap:7px;
+  width:min(440px,calc(100% - 32px));
+  padding:9px;
+  border:1px solid var(--accent-border);
+  border-radius:11px;
+  background:var(--panel);
+  box-shadow:var(--shadow);
+}
+.edge-editor label{
+  flex:0 0 auto;
+  color:var(--subtle);
+  font-size:8px;
+  font-weight:800;
+  letter-spacing:.9px;
+}
+.edge-editor input{
+  flex:1;
+  min-width:0;
+  height:32px;
+  padding:0 9px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  outline:none;
+  background:var(--panel-raised);
+  color:var(--text-strong);
+  font-size:10px;
+}
+.edge-editor input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.edge-editor button{
+  display:grid;
+  place-items:center;
+  width:30px;
+  height:30px;
+  flex:0 0 30px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--panel-raised);
+  color:var(--muted);
+  cursor:pointer;
+}
+.edge-editor button:hover{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent-strong)}
+.edge-editor .edge-editor-save{color:var(--success)}
+.edge-editor .edge-editor-delete{color:var(--danger)}
+@media(max-width:640px){
+  .edge-editor{top:8px;left:8px;right:8px;width:auto;gap:5px;padding:7px}
+  .edge-editor label{display:none}
+  .edge-editor input{font-size:11px}
+}
