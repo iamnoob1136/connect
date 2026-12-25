@@ -881,7 +881,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [commandOpen, filteredActions, filteredNodes, selectedNode, redo, undo]);
+  });
 
   const normalizedQuery = commandQuery.trim().toLowerCase();
   const actions = [
