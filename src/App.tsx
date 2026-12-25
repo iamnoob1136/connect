@@ -148,12 +148,13 @@ const categoryClass = (category?: string) =>
   (category || "concept").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
-  const { updateNodeData, getNode, addNodes, addEdges, deleteElements, setNodes: setFlowNodes } = useReactFlow<ConnectNode, Edge>();
+  const { updateNodeData, getNode, addEdges, deleteElements, setNodes: setFlowNodes } = useReactFlow<ConnectNode, Edge>();
   const addAndSelectNode = (node: ConnectNode) => {
     setFlowNodes((current) => [
       ...current.map((item) => ({ ...item, selected: false })),
       { ...node, selected: true },
     ]);
+    window.dispatchEvent(new CustomEvent("connect:node-selected", { detail: { nodeId: node.id } }));
   };
   const [previews, setPreviews] = useState<Array<{ id: string; url: string; kind: "image" | "video" }>>([]);
   const [isNearViewport, setIsNearViewport] = useState(Boolean(selected));
@@ -288,6 +289,7 @@ function KnowledgeNode({ id, data, selected }: NodeProps<ConnectNode>) {
     const current = getNode(id);
     if (!current) return;
     void deleteElements({ nodes: [current] });
+    window.dispatchEvent(new CustomEvent("connect:node-selected", { detail: { nodeId: null } }));
   };
 
   const attach = (kind: "image" | "video") => {
@@ -478,6 +480,11 @@ export default function App() {
     const handleNodeContext = (event: Event) => {
       const detail = (event as CustomEvent<ContextMenuState>).detail;
       if (!detail) return;
+      if (detail.nodeId) {
+        setSelectedNode(detail.nodeId);
+        setSelectedEdgeId(null);
+        setNodes((current) => current.map((node) => ({ ...node, selected: node.id === detail.nodeId })));
+      }
       setContextMenu({
         nodeId: detail.nodeId,
         x: Math.max(8, Math.min(detail.x, window.innerWidth - 238)),
@@ -485,14 +492,21 @@ export default function App() {
       });
       if (detail.nodeId) setSelectedNode(detail.nodeId);
     };
+    const handleNodeSelected = (event: Event) => {
+      const detail = (event as CustomEvent<{ nodeId: string | null }>).detail;
+      setSelectedNode(detail?.nodeId ?? null);
+      setSelectedEdgeId(null);
+    };
     const dismissContextMenu = (event: PointerEvent) => {
       if (!(event.target as HTMLElement | null)?.closest?.(".graph-context-menu")) setContextMenu(null);
     };
     window.addEventListener("connect:attach-media", handleAttach);
+    window.addEventListener("connect:node-selected", handleNodeSelected);
     window.addEventListener("connect:node-context", handleNodeContext);
     window.addEventListener("pointerdown", dismissContextMenu);
     return () => {
       window.removeEventListener("connect:attach-media", handleAttach);
+      window.removeEventListener("connect:node-selected", handleNodeSelected);
       window.removeEventListener("connect:node-context", handleNodeContext);
       window.removeEventListener("pointerdown", dismissContextMenu);
     };
@@ -630,7 +644,7 @@ export default function App() {
     const backup = primary ? null : restoreCandidate(localStorage.getItem(STORAGE_BACKUP_KEY));
     const restored = primary || backup;
     if (restored) {
-      setNodes(restored.graph.nodes.map((node) => ({ ...node, type: "knowledge", data: { ...node.data, label: String(node.data?.label || "Untitled") } })));
+      setNodes(restored.graph.nodes.map((node) => ({ ...node, type: "knowledge", selected: false, dragging: false, data: { ...node.data, label: String(node.data?.label || "Untitled") } })));
       setEdges(restored.graph.edges);
       setTitle(restored.title || "Untitled diagram");
       setDiagramType(restored.diagramType || "knowledge-graph");
@@ -890,6 +904,8 @@ export default function App() {
       setNodes(parsed.graph.nodes.map((node) => ({
         ...node,
         type: "knowledge",
+        selected: false,
+        dragging: false,
         data: { ...node.data, label: String(node.data.label || "Untitled"), media: Array.isArray(node.data.media) ? node.data.media : [] },
       })));
       setEdges(parsed.graph.edges);
@@ -1592,14 +1608,15 @@ export default function App() {
             <button role="menuitem" onClick={() => {
               const position = flowRef.current?.screenToFlowPosition({ x: contextMenu.x, y: contextMenu.y }) ?? getCanvasCenterPosition();
               const id = "node-" + crypto.randomUUID().slice(0, 8);
-              setNodes((current) => [...current, {
-                id, type: "knowledge", position,
-                selected: true,
-                data: { label: "New concept", category: "Concept", details: "Add a short explanation here." },
-              }]);
+              setNodes((current) => [
+                ...current.map((node) => ({ ...node, selected: false })),
+                {
+                  id, type: "knowledge", position, selected: true,
+                  data: { label: "New concept", category: "Concept", details: "Add a short explanation here." },
+                },
+              ]);
               setSelectedNode(id);
               setContextMenu(null);
-              setNotice("Concept added");
               setNotice("Concept added at pointer");
             }}><Plus size={14}/> Add concept here</button>
           ) : (
