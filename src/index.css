@@ -885,3 +885,35 @@ kbd{padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:va
   .outline-list{max-height:260px}
   .graph-context-menu{width:218px}
 }
+
+
+.canvas-mode-hint{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  min-height:29px;
+  padding:0 4px;
+  color:var(--subtle);
+  font-size:9px;
+  white-space:nowrap;
+  user-select:none;
+}
+.canvas-mode-hint .mode-key{
+  padding:4px 5px;
+  border:1px solid var(--line);
+  border-radius:5px;
+  background:var(--panel);
+  color:var(--muted);
+  font-size:8px;
+  font-weight:800;
+  letter-spacing:.4px;
+}
+.canvas-mode-hint.active{color:var(--accent-strong)}
+.canvas-mode-hint.active .mode-key{
+  border-color:var(--accent-border);
+  background:var(--accent-soft);
+  color:var(--accent-strong);
+}
+@media(max-width:900px){
+  .canvas-mode-hint{display:none}
+}
